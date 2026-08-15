@@ -25,7 +25,7 @@ configuration:
     description: Activa el modo exclusivo de restauración manual.
   restore_component:
     name: Componente a restaurar
-    description: ID del catálogo, por ejemplo sonofflan o spook.
+    description: ID del catálogo, por ejemplo sonofflan, spook o smart_entity_timer.
   restore_backup:
     name: Respaldo seleccionado
     description: Usa latest_good o el nombre exacto de una carpeta de respaldo.
@@ -49,7 +49,4 @@ configuration:
     description: Instala, verifica, respalda y actualiza Spook.
   smart_entity_timer:
     name: Administrar Smart Entity Timer
-    description: Instala, verifica, respalda y actualiza Smart Entity Timer 0.3.0. Opción en desarrollo; permanece desactivada por defecto.
-  smart_entity_timer_card:
-    name: Administrar Smart Entity Timer Card
-    description: Instala, verifica y actualiza Smart Entity Timer Card 0.2.2. Requiere Smart Entity Timer; permanece desactivada por defecto.
+    description: Instala, verifica, respalda y actualiza Smart Entity Timer 1.0.2 con su tarjeta de dashboard integrada. Permanece desactivado por defecto.
