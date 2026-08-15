@@ -4,9 +4,9 @@
 
 Smart Home UI Manager es una herramienta manual de mantenimiento para Home Assistant OS. Instala, valida, actualiza, repara, diagnostica, inventaría y restaura componentes personalizados aprobados por el instalador.
 
-La aplicación está pensada para ejecutarse durante mantenimiento y detenerse al terminar. No está diseñada para permanecer ejecutándose de forma continua.
+La aplicación está pensada para ejecutarse durante mantenimiento y detenerse al terminar.
 
-> **Fuente de verdad:** las versiones, URLs, SHA-256, rutas y requisitos mínimos aprobados de cada componente están en `ui_manager/components.json`. Esta documentación explica el procedimiento, pero si existe una diferencia con el catálogo, debe revisarse `components.json`.
+> **Fuente de verdad:** las versiones, URLs, SHA-256, rutas y requisitos mínimos aprobados están en `ui_manager/components.json`.
 
 ---
 
@@ -18,60 +18,44 @@ Mantén normalmente:
 - **Watchdog:** desactivado.
 - **Actualización automática:** desactivada.
 
-Actualiza Smart Home UI Manager mientras esté detenida. Después guarda la configuración y presiona **Iniciar** una sola vez.
+Actualiza Smart Home UI Manager mientras esté detenido. Guarda la configuración y presiona **Iniciar** una sola vez.
 
 ---
 
 # Regla principal de rutas
 
-Dentro del contenedor de Smart Home UI Manager, la carpeta de configuración de Home Assistant siempre se encuentra en:
+Dentro de Smart Home UI Manager, la configuración de Home Assistant está montada en:
 
 ```text
 /config
 ```
 
-Aunque File Editor, Studio Code Server u otra herramienta muestre la misma carpeta como `/homeassistant`, dentro de Smart Home UI Manager debes utilizar `/config`.
-
-| Ruta vista en otras herramientas | Ruta en Smart Home UI Manager |
+| Ruta vista en otras herramientas | Ruta dentro de UI Manager |
 |---|---|
 | `/homeassistant/www/...` | `/config/www/...` |
 | `/homeassistant/custom_components/...` | `/config/custom_components/...` |
 | `/homeassistant/configuration.yaml` | `/config/configuration.yaml` |
 
-Ejemplo correcto para Mushroom instalada mediante HACS:
-
-```text
-/config/www/community/lovelace-mushroom/mushroom.js
-```
-
-Ejemplo incorrecto:
-
-```text
-/homeassistant/www/community/lovelace-mushroom/mushroom.js
-```
-
 ---
 
-# Prioridad de los modos de operación
+# Modos de operación
 
 Los modos especiales son exclusivos.
 
-| Opción activa | Operación |
+| Opción | Operación |
 |---|---|
-| `local_inventory_enabled: true` | Solo calcula SHA-256 local |
+| `local_inventory_enabled: true` | Solo calcula SHA-256 |
 | `restore_backup_enabled: true` | Solo restaura un respaldo |
-| `diagnostic_only_enabled: true` | Solo realiza diagnóstico |
-| Todas las anteriores en `false` | Mantenimiento normal |
+| `diagnostic_only_enabled: true` | Solo ejecuta diagnóstico |
+| Los tres en `false` | Mantenimiento normal |
 
-Después de usar un modo especial, vuelve a desactivarlo.
+Después de utilizar un modo especial, vuelve a desactivarlo.
 
 ---
 
-# Referencia de opciones
+# Diagnóstico
 
-## `diagnostic_only_enabled`
-
-Ejecuta únicamente el diagnóstico previo. No instala, actualiza, repara ni restaura componentes.
+Configuración:
 
 ```yaml
 diagnostic_only_enabled: true
@@ -79,55 +63,47 @@ local_inventory_enabled: false
 restore_backup_enabled: false
 ```
 
-Procedimiento:
-
-1. Activa **Solo diagnóstico**.
-2. Guarda la configuración.
-3. Inicia la aplicación una vez.
-4. Revisa:
+Reporte:
 
 ```text
 /config/ui-manager/diagnostics/latest.txt
 ```
 
-5. Confirma que no existan fallos críticos.
-6. Vuelve a configurar:
+Cuando termine:
 
 ```yaml
 diagnostic_only_enabled: false
 ```
 
-Úsalo después de instalar o actualizar UI Manager, antes de un mantenimiento importante o cuando cambie Home Assistant OS/Core.
+Úsalo después de instalar o actualizar UI Manager, antes de mantenimiento importante o cuando cambie Home Assistant OS/Core.
 
 ---
 
-## `minimum_free_space_mb`
+# Espacio libre mínimo
 
-Espacio libre mínimo requerido en `/config` antes del mantenimiento.
+Valor recomendado:
 
 ```yaml
 minimum_free_space_mb: 200
 ```
 
-Rango permitido:
+Rango:
 
 ```text
 50 a 5000 MB
 ```
 
-Si no hay suficiente espacio, el mantenimiento se bloquea antes de modificar componentes.
+Si no hay espacio suficiente, UI Manager se detiene antes de modificar componentes.
 
 ---
 
-## `local_inventory_enabled`
+# Inventario local SHA-256
 
-Activa el inventario local SHA-256 de un componente ya instalado.
+Activa:
 
 ```yaml
 local_inventory_enabled: true
 ```
-
-Mientras esté activo, no se ejecuta mantenimiento normal.
 
 Reporte:
 
@@ -141,94 +117,11 @@ Al terminar:
 local_inventory_enabled: false
 ```
 
----
+## Tipo `frontend`
 
-## `local_inventory_type`
+Se utiliza para un archivo individual, normalmente JavaScript.
 
-Lista seleccionable con dos valores:
-
-```text
-frontend
-integration
-```
-
-Usa `frontend` para tarjetas o archivos individuales, normalmente `.js`:
-
-```yaml
-local_inventory_type: frontend
-```
-
-Usa `integration` para carpetas completas de integraciones que contienen `manifest.json`:
-
-```yaml
-local_inventory_type: integration
-```
-
----
-
-## `local_inventory_name`
-
-Nombre descriptivo para el reporte.
-
-```yaml
-local_inventory_name: Mushroom
-```
-
-```yaml
-local_inventory_name: Smart Entity Timer
-```
-
-No determina la ruta ni el ID interno.
-
----
-
-## `local_inventory_version`
-
-Versión que estás evaluando.
-
-```yaml
-local_inventory_version: 5.2.2
-```
-
-También puede escribirse con `v` si así identificas la publicación:
-
-```yaml
-local_inventory_version: v0.3.0
-```
-
-Para integraciones, confirma que corresponda a la versión detectada en `manifest.json`.
-
----
-
-## `local_inventory_path`
-
-Debe estar dentro de `/config`.
-
-Tarjeta:
-
-```yaml
-local_inventory_path: /config/www/community/lovelace-mushroom/mushroom.js
-```
-
-Integración:
-
-```yaml
-local_inventory_path: /config/custom_components/smart_entity_timer
-```
-
-Error frecuente:
-
-```text
-No such file or directory: '/homeassistant'
-```
-
-Solución: sustituye `/homeassistant` por `/config`.
-
----
-
-# Inventario SHA-256 de una tarjeta
-
-Ejemplo con Mushroom instalada mediante HACS:
+Ejemplo con Mushroom:
 
 ```yaml
 local_inventory_enabled: true
@@ -238,79 +131,51 @@ local_inventory_version: 5.2.2
 local_inventory_path: /config/www/community/lovelace-mushroom/mushroom.js
 ```
 
-1. Instala o actualiza la versión en un laboratorio mediante HACS.
-2. Confirma que el archivo exista.
-3. Usa la ruta equivalente comenzando en `/config`.
-4. Guarda la configuración.
-5. Inicia UI Manager una vez.
-6. Abre:
+La huella corresponde al archivo instalado.
 
-```text
-/config/ui-manager/checksum-candidates/latest.txt
-```
+## Tipo `integration`
 
-7. Copia la SHA-256.
-8. Cuando sea posible, repite la comprobación en una segunda instalación.
-9. Desactiva `local_inventory_enabled`.
+Se utiliza para una carpeta de integración que contiene `manifest.json`.
 
-La huella corresponde al archivo JavaScript instalado.
-
----
-
-# Inventario SHA-256 de una integración
-
-Ejemplo con Smart Entity Timer:
+Ejemplo con Smart Entity Timer 1.0.2:
 
 ```yaml
 local_inventory_enabled: true
 local_inventory_type: integration
 local_inventory_name: Smart Entity Timer
-local_inventory_version: v0.3.0
+local_inventory_version: 1.0.2
 local_inventory_path: /config/custom_components/smart_entity_timer
 ```
 
-1. Instala o actualiza la versión en un laboratorio.
-2. Confirma que exista la carpeta.
-3. Confirma que incluya `manifest.json`.
-4. Comprueba la versión detectada.
-5. Inicia UI Manager una vez.
-6. Abre:
+La huella corresponde al árbol completo de archivos instalado.
+
+Para Smart Entity Timer 1.0.2, esa huella incluye también el frontend integrado dentro de:
 
 ```text
-/config/ui-manager/checksum-candidates/latest.txt
+/config/custom_components/smart_entity_timer/www/
 ```
 
-7. Copia la huella del árbol de archivos.
-8. Cuando sea posible, repite la comprobación en otra instalación.
-9. Desactiva `local_inventory_enabled`.
+La huella aprobada para el catálogo 1.2.0 es:
 
-> Para integraciones, la SHA-256 aprobada por UI Manager corresponde al **árbol de archivos instalado**, no al SHA-256 del ZIP descargado.
+```text
+316ae86335fd582c1d71883ba27484b8fdcad014aec8c257e73b7a4699756e81
+```
+
+> Para integraciones, no compares la huella del árbol instalado con la huella del ZIP descargado. Son conceptos diferentes.
 
 ---
 
 # Cómo obtener la URL correcta de un componente
 
-No todos los proyectos publican sus archivos de la misma forma. Antes de editar `components.json`, identifica cómo publica el desarrollador el artefacto que realmente se instala.
+No todos los proyectos publican sus archivos de la misma forma.
 
-La regla principal es:
+Regla principal:
 
-> Usa una URL fija asociada a una versión o tag. No uses `main`, `master`, `latest` ni otra referencia mutable.
+> Usa una URL fija asociada a una versión o tag. No uses `main`, `master` o `latest`.
 
-Hay cuatro casos comunes.
+## Caso A: asset de GitHub Release
 
----
-
-## Caso A: archivo adjunto a un GitHub Release
-
-Es el caso de proyectos que publican directamente el archivo instalable dentro de **Assets**.
-
-### Ejemplo: Mushroom
-
-En la release `v5.2.2` se publica:
-
-```text
-mushroom.js
-```
+Ejemplo: Mushroom.
 
 Patrón:
 
@@ -324,79 +189,35 @@ Ejemplo:
 https://github.com/piitaya/lovelace-mushroom/releases/download/v5.2.2/mushroom.js
 ```
 
-Para una futura `v5.2.3`, primero confirma que la release siga incluyendo `mushroom.js`. Si conserva el mismo nombre, normalmente será:
-
-```text
-https://github.com/piitaya/lovelace-mushroom/releases/download/v5.2.3/mushroom.js
-```
-
-### Cómo obtenerla manualmente
+Procedimiento:
 
 1. Abre el repositorio.
 2. Entra a **Releases**.
 3. Abre la versión exacta.
-4. Busca el archivo en **Assets**.
-5. Copia el enlace de descarga.
-6. Comprueba que la URL contenga la versión exacta.
-
-### Digest de GitHub
-
-GitHub puede mostrar un `digest` SHA-256 del asset. Si está disponible, compáralo con la huella obtenida mediante el inventario local.
-
-Para un archivo frontend idéntico, ambos valores deben coincidir.
-
----
+4. Confirma que el asset exista.
+5. Copia su enlace de descarga.
+6. Si GitHub publica un `digest` SHA-256, compáralo con el inventario local.
 
 ## Caso B: archivo dentro de un tag
 
-Algunos proyectos no adjuntan el JavaScript como asset, pero el archivo compilado forma parte del tag.
-
-### Ejemplo: Smart Entity Timer Card
-
-El archivo está en:
+Patrón:
 
 ```text
-dist/smart-entity-timer-card.js
+https://raw.githubusercontent.com/ORGANIZACION/REPOSITORIO/refs/tags/TAG/RUTA/ARCHIVO
 ```
 
-La URL que GitHub puede entregar al pulsar **Raw** es:
-
-```text
-https://raw.githubusercontent.com/ORGANIZACION/REPOSITORIO/refs/tags/TAG/RUTA
-```
-
-Ejemplo:
-
-```text
-https://raw.githubusercontent.com/abel-smart-timer/smart-entity-timer-card/refs/tags/v0.3.0/dist/smart-entity-timer-card.js
-```
-
-GitHub también puede resolver la forma corta:
-
-```text
-https://raw.githubusercontent.com/abel-smart-timer/smart-entity-timer-card/v0.3.0/dist/smart-entity-timer-card.js
-```
-
-Para el catálogo se recomienda utilizar la URL que GitHub entregue directamente mediante **Raw**.
-
-### Cómo obtenerla manualmente
+Procedimiento:
 
 1. Abre el repositorio.
-2. Cambia de `main` al tag exacto.
-3. Navega hasta el archivo instalable.
-4. Abre el archivo.
-5. Pulsa **Raw**.
-6. Copia la URL.
-7. Confirma que contenga el tag correcto.
-8. Confirma que la ruta y el nombre del archivo no hayan cambiado.
-
-No asumas que todas las versiones conservarán la misma ruta.
-
----
+2. Selecciona el tag exacto.
+3. Navega hasta el archivo.
+4. Pulsa **Raw**.
+5. Copia la URL.
+6. Confirma que la ruta no haya cambiado.
 
 ## Caso C: ZIP automático de un tag
 
-Es útil para integraciones cuyo repositorio contiene:
+Usado por integraciones cuyo repositorio contiene:
 
 ```text
 custom_components/<dominio>/
@@ -408,25 +229,20 @@ Patrón:
 https://github.com/ORGANIZACION/REPOSITORIO/archive/refs/tags/TAG.zip
 ```
 
-Ejemplo:
+Smart Entity Timer 1.0.2 usa:
 
 ```text
-https://github.com/abel-smart-timer/smart-entity-timer/archive/refs/tags/v0.3.0.zip
+https://github.com/abel-smart-timer/smart-entity-timer/archive/refs/tags/v1.0.2.zip
 ```
 
-En este caso:
+Para una integración:
 
-- `url` apunta al ZIP del tag.
 - `version` debe coincidir con `manifest.json`.
-- `integration_id` identifica el destino en `/config/custom_components`.
-- `source_folder` identifica la carpeta dentro del paquete.
-- `sha256` debe ser la huella del **árbol instalado**, no la huella del ZIP.
+- `integration_id` debe coincidir con el dominio instalado.
+- `source_folder` debe identificar la carpeta correcta.
+- `sha256` debe ser la huella del árbol instalado.
 
----
-
-## Caso D: ZIP o archivo adjunto a una release
-
-Algunas integraciones publican un paquete preparado específicamente para instalación.
+## Caso D: ZIP adjunto a una release
 
 Patrón:
 
@@ -434,37 +250,24 @@ Patrón:
 https://github.com/ORGANIZACION/REPOSITORIO/releases/download/TAG/PAQUETE.zip
 ```
 
-Si existe un paquete oficial de instalación y su estructura es compatible con UI Manager, normalmente debe preferirse sobre el ZIP automático del código fuente.
-
-Antes de usarlo confirma:
-
-1. Que corresponde exactamente a la versión.
-2. Que contiene la integración correcta.
-3. Que `manifest.json` declara la versión esperada.
-4. Que UI Manager encuentra la carpeta de origen.
-5. Que el árbol extraído produce la SHA-256 aprobada.
+Úsalo cuando el proyecto publique un paquete oficial compatible y verifiques su estructura.
 
 ---
 
 # URLs que no debes usar
 
-Evita ramas mutables:
+Evita:
 
 ```text
 .../main/...
 .../master/...
-```
-
-Evita referencias ambiguas:
-
-```text
 .../latest/...
 ```
 
-El objetivo es mantener siempre esta relación:
+La relación aprobada debe ser:
 
 ```text
-versión aprobada
+versión fija
 +
 URL fija
 +
@@ -473,325 +276,159 @@ SHA-256 aprobada
 
 ---
 
-# Actualizar manualmente una tarjeta ya soportada
+# Actualizar manualmente un componente existente
 
-Este procedimiento aplica cuando la tarjeta:
+Para una actualización rutinaria:
 
-- ya existe en `components.json`;
-- sigue siendo un solo archivo frontend;
-- conserva la misma ruta de instalación;
-- conserva el mismo nombre de archivo;
-- no introduce dependencias especiales nuevas.
+1. Prueba la nueva versión en HACS/laboratorio.
+2. Lee las notas de release.
+3. Confirma la versión real instalada.
+4. Obtén la SHA-256 con inventario local.
+5. Obtén una URL fija del tag o release.
+6. Actualiza en `components.json`:
+   - `version`
+   - `url`
+   - `sha256`
+   - `catalog_version`
+7. Si cambió el requisito, actualiza `min_home_assistant`.
+8. Incrementa la versión de UI Manager.
+9. Actualiza `CHANGELOG.md`.
+10. Ejecuta build sin publicar.
+11. Publica la imagen.
+12. Prueba primero en laboratorio.
 
-Ejemplo: Smart Entity Timer Card `0.2.2` → `0.3.0`.
+Detén el procedimiento rutinario si cambia:
 
-## 1. Probar en HACS
+- el nombre del archivo;
+- la carpeta;
+- la estructura del ZIP;
+- el dominio de la integración;
+- una dependencia obligatoria;
+- la versión mínima de Home Assistant;
+- el mecanismo de instalación;
+- una migración estructural.
 
-Actualiza primero la tarjeta en un laboratorio y confirma que funciona.
+---
 
-## 2. Obtener la SHA-256
+# Smart Entity Timer 1.0.2: integración + tarjeta
+
+Desde Smart Entity Timer 1.x, UI Manager administra **un único componente**:
+
+```text
+smart_entity_timer
+```
+
+No existe una opción independiente `smart_entity_timer_card` en UI Manager 1.2.0.
+
+La estructura instalada es conceptualmente:
+
+```text
+/config/custom_components/smart_entity_timer/
+├── manifest.json
+├── frontend.py
+├── ...
+└── www/
+    └── smart-entity-timer-card.js
+```
+
+La integración sirve y registra automáticamente la tarjeta como recurso Lovelace.
+
+Ruta del frontend:
+
+```text
+/smart_entity_timer_static/smart-entity-timer-card.js?v=1.0.2
+```
+
+Tipo de tarjeta de dashboard:
 
 ```yaml
-local_inventory_enabled: true
-local_inventory_type: frontend
-local_inventory_name: Smart Entity Timer Card
-local_inventory_version: v0.3.0
-local_inventory_path: /config/www/community/smart-entity-timer-card/smart-entity-timer-card.js
+type: custom:smart-entity-timer-card
 ```
 
-Ejecuta una vez y toma la huella desde:
+El YAML de los dashboards no necesita cambiar por haber integrado la tarjeta dentro de la integración.
 
-```text
-/config/ui-manager/checksum-candidates/latest.txt
-```
-
-Luego desactiva el inventario.
-
-## 3. Obtener la URL exacta
-
-Para Smart Entity Timer Card:
-
-1. Abre el tag `v0.3.0`.
-2. Abre:
-
-```text
-dist/smart-entity-timer-card.js
-```
-
-3. Pulsa **Raw**.
-4. Copia la URL.
-
-Ejemplo:
-
-```text
-https://raw.githubusercontent.com/abel-smart-timer/smart-entity-timer-card/refs/tags/v0.3.0/dist/smart-entity-timer-card.js
-```
-
-## 4. Modificar `components.json`
-
-Normalmente debes cambiar:
-
-```text
-version
-url
-sha256
-catalog_version
-```
-
-Ejemplo:
-
-```json
-{
-  "id": "smart_entity_timer_card",
-  "name": "Smart Entity Timer Card",
-  "option": "smart_entity_timer_card",
-  "type": "frontend",
-  "version": "0.3.0",
-  "url": "https://raw.githubusercontent.com/abel-smart-timer/smart-entity-timer-card/refs/tags/v0.3.0/dist/smart-entity-timer-card.js",
-  "sha256": "SHA256_APROBADA_DE_0.3.0",
-  "install_dir": "/config/www/ui-components/smart-entity-timer-card",
-  "filename": "smart-entity-timer-card.js",
-  "resource_url": "/local/ui-components/smart-entity-timer-card/smart-entity-timer-card.js",
-  "resource_type": "module",
-  "min_home_assistant": "2026.7.0"
-}
-```
-
-No cambies los demás campos salvo que la nueva versión realmente cambie esos requisitos.
-
-## 5. Incrementar `catalog_version`
-
-Ejemplo:
-
-```json
-"catalog_version": "2026.08.08-2"
-```
-
-Cada catálogo publicado debe tener un identificador diferente.
-
-## 6. Incrementar Smart Home UI Manager
-
-Si la versión actual ya fue publicada, incrementa el patch:
-
-```text
-1.1.0 → 1.1.1
-```
-
-en:
-
-```text
-ui_manager/config.yaml
-```
-
-## 7. Actualizar `CHANGELOG.md`
-
-Ejemplo:
-
-```markdown
-## 1.1.1
-
-- Actualizada Smart Entity Timer Card de 0.2.2 a 0.3.0.
-- Actualizada la URL fija del tag aprobado.
-- Actualizada la huella SHA-256 aprobada.
-- Sin cambios en la lógica de Smart Home UI Manager.
-```
-
-## 8. Compilar sin publicar
-
-```text
-publish: false
-allow_overwrite: false
-```
-
-Confirma:
-
-```text
-Validate and initialize
-Build amd64
-Build aarch64
-```
-
-## 9. Publicar
-
-```text
-publish: true
-allow_overwrite: false
-```
-
-Confirma:
-
-```text
-Validate and initialize
-Build amd64
-Build aarch64
-Publish multi-architecture manifest
-Verify public publication
-```
-
-## 10. Probar la actualización
-
-Actualiza UI Manager en un laboratorio y ejecuta mantenimiento normal.
-
-El reporte debería mostrar la tarjeta como `ACTUALIZADO` o `VERIFICADO`, según el estado previo.
-
-Después comprueba el dashboard y recarga el navegador.
-
----
-
-# Actualizar manualmente Mushroom
-
-Mushroom utiliza normalmente un **asset de GitHub Release**, no una URL `raw`.
-
-## 1. Abrir la nueva release
-
-Abre la release exacta de Mushroom.
-
-## 2. Confirmar el asset
-
-Dentro de **Assets**, confirma que exista:
-
-```text
-mushroom.js
-```
-
-## 3. Copiar la URL
-
-Patrón:
-
-```text
-https://github.com/piitaya/lovelace-mushroom/releases/download/vVERSION/mushroom.js
-```
-
-Ejemplo:
-
-```text
-https://github.com/piitaya/lovelace-mushroom/releases/download/v5.2.2/mushroom.js
-```
-
-## 4. Obtener y verificar SHA-256
-
-Actualiza Mushroom mediante HACS y calcula:
+Configuración de UI Manager:
 
 ```yaml
-local_inventory_enabled: true
-local_inventory_type: frontend
-local_inventory_name: Mushroom
-local_inventory_version: 5.2.2
-local_inventory_path: /config/www/community/lovelace-mushroom/mushroom.js
+smart_entity_timer: true
 ```
 
-Si GitHub muestra un digest SHA-256 del asset, compáralo con la huella local.
-
-## 5. Actualizar el catálogo
-
-Para una actualización rutinaria normalmente cambias:
-
-```text
-version
-url
-sha256
-catalog_version
-```
-
-No necesitas modificar:
-
-```text
-install_dir
-filename
-resource_url
-resource_type
-```
-
-mientras el proyecto conserve el mismo formato de distribución.
+Después de instalar, actualizar o reparar Smart Entity Timer, reinicia Home Assistant Core.
 
 ---
 
-# Cuándo no basta con cambiar `version`, `url` y `sha256`
+# Migración desde UI Manager 1.1.x
 
-Detén el procedimiento rutinario si ocurre cualquiera de estos cambios:
+UI Manager 1.1.x podía administrar por separado:
 
-- El archivo cambia de nombre.
-- El archivo cambia de carpeta.
-- La tarjeta deja de ser un archivo único.
-- El proyecto cambia de asset de release a ZIP o viceversa.
-- La integración cambia de dominio.
-- Cambia `custom_components/<dominio>`.
-- Cambia la estructura interna del ZIP.
-- Aparece una dependencia obligatoria nueva.
-- Cambia la versión mínima de Home Assistant.
-- La actualización requiere una migración especial.
-- El paquete ya no produce la misma estructura que HACS.
-- El artefacto descargado no produce la huella esperada.
+```text
+smart_entity_timer
+smart_entity_timer_card
+```
 
-En esos casos revisa `component_manager.py`, `components.json`, la documentación y el procedimiento antes de publicar.
+UI Manager 1.2.0 elimina el segundo componente.
+
+## Limpieza única necesaria
+
+Antes o durante la transición a Smart Entity Timer 1.0.2:
+
+1. Ve a:
+
+```text
+Ajustes → Paneles → Recursos
+```
+
+2. Elimina el recurso antiguo si apunta a:
+
+```text
+/local/ui-components/smart-entity-timer-card/smart-entity-timer-card.js
+```
+
+También elimina cualquier recurso independiente de HACS que cargue la tarjeta antigua.
+
+3. Elimina la carpeta:
+
+```text
+/config/www/ui-components/smart-entity-timer-card/
+```
+
+4. Si HACS instaló la tarjeta separada, desinstálala y elimina su carpeta independiente bajo:
+
+```text
+/config/www/community/
+```
+
+5. Ejecuta UI Manager 1.2.0 con:
+
+```yaml
+smart_entity_timer: true
+```
+
+6. Reinicia Home Assistant Core.
+
+7. Comprueba que Home Assistant haya registrado:
+
+```text
+/smart_entity_timer_static/smart-entity-timer-card.js?v=1.0.2
+```
+
+8. Recarga completamente el navegador o reinicia la Companion App.
+
+> UI Manager no elimina automáticamente componentes que desaparecen del catálogo. La limpieza de la tarjeta independiente es una migración única.
 
 ---
 
-# Checklist antes de aprobar una actualización
+# Restauración de integraciones
 
-```text
-[ ] La versión funciona en laboratorio.
-[ ] Existe un tag o release fijo.
-[ ] La URL apunta exactamente a ese tag o release.
-[ ] La URL descarga el artefacto esperado.
-[ ] La SHA-256 local fue calculada.
-[ ] La SHA-256 fue repetida en otra instalación cuando sea posible.
-[ ] El nombre y ruta del archivo no cambiaron.
-[ ] La versión mínima de Home Assistant fue revisada.
-[ ] Las notas de la release fueron revisadas.
-```
-
-Después:
-
-```text
-[ ] components.json actualizado.
-[ ] catalog_version incrementado.
-[ ] config.yaml incrementado.
-[ ] CHANGELOG.md actualizado.
-[ ] Build amd64 correcto.
-[ ] Build aarch64 correcto.
-[ ] Publicación multi-arquitectura correcta.
-[ ] Verificación pública correcta.
-[ ] Actualización probada en laboratorio.
-```
-
----
-
-# Restauración de respaldos
-
-## `restore_backup_enabled`
+Activa:
 
 ```yaml
 restore_backup_enabled: true
-restore_component: sonofflan
+restore_component: smart_entity_timer
 restore_backup: latest_good
 ```
 
-Procedimiento:
-
-1. Activa **Restaurar respaldo**.
-2. Indica el componente.
-3. Usa normalmente `latest_good`.
-4. Inicia la aplicación una vez.
-5. Revisa:
-
-```text
-/config/ui-manager/restore-reports/latest.txt
-```
-
-6. Reinicia Home Assistant Core cuando corresponda.
-7. Comprueba la integración.
-8. Desactiva:
-
-```yaml
-restore_backup_enabled: false
-```
-
----
-
-## `restore_component`
-
-IDs actuales de integraciones administradas:
+IDs de integración actualmente administrables:
 
 ```text
 sonofflan
@@ -799,39 +436,25 @@ spook
 smart_entity_timer
 ```
 
-Ejemplo:
-
-```yaml
-restore_component: smart_entity_timer
-```
-
-Debe utilizarse el ID interno del catálogo.
-
----
-
-## `restore_backup`
-
 Valor recomendado:
 
 ```yaml
 restore_backup: latest_good
 ```
 
-| Valor | Comportamiento |
-|---|---|
-| `latest_good` | Último respaldo `GOOD` |
-| `latest` | Último respaldo sin filtrar clasificación |
-| `AAAAmmdd-HHMMSS` | Respaldo específico |
-
-Inventario:
+Reporte:
 
 ```text
-/config/ui-manager/backups/inventory/latest.txt
+/config/ui-manager/restore-reports/latest.txt
 ```
+
+Después de restaurar una integración, reinicia Home Assistant Core.
 
 ---
 
-## `max_integration_backups`
+# Retención de respaldos
+
+Valor recomendado:
 
 ```yaml
 max_integration_backups: 5
@@ -845,141 +468,54 @@ Rango:
 
 Los respaldos se crean antes de actualizar, reparar o restaurar una integración existente.
 
-La primera instalación no crea respaldo porque no existe una versión anterior.
-
 ---
 
-# Opciones de componentes administrados
+# Componentes administrados
 
-## `mini_graph_card`
-
-```yaml
-mini_graph_card: true
-```
-
-Instala, verifica, actualiza o repara Mini Graph Card y registra su recurso.
-
-## `mushroom`
-
-```yaml
-mushroom: true
-```
-
-Instala, verifica, actualiza o repara Mushroom y registra su recurso.
-
-## `modern_circular_gauge`
-
-```yaml
-modern_circular_gauge: true
-```
-
-Instala, verifica, actualiza o repara Modern Circular Gauge y registra su recurso.
-
-## `sonofflan`
-
-```yaml
-sonofflan: true
-```
-
-Administra SonoffLAN. Puede requerir reiniciar Home Assistant Core.
-
-## `spook`
-
-```yaml
-spook: true
-```
-
-Administra Spook. Puede requerir reiniciar Home Assistant Core.
-
-## `smart_entity_timer`
-
-```yaml
-smart_entity_timer: false
-```
-
-Administra Smart Entity Timer. Permanece desactivado por defecto para una adopción controlada.
-
-Instalación:
+## Frontend
 
 ```text
-/config/custom_components/smart_entity_timer
+Mini Graph Card
+Mushroom
+Modern Circular Gauge
 ```
 
-Después de instalarlo o actualizarlo, reinicia Home Assistant Core.
-
-El respaldo de UI Manager protege los archivos de la integración, pero no sustituye un respaldo completo de Home Assistant cuando una release indique una migración estructural.
-
-## `smart_entity_timer_card`
-
-```yaml
-smart_entity_timer_card: false
-```
-
-Administra Smart Entity Timer Card. Permanece desactivada por defecto.
-
-Instalación:
+## Integraciones
 
 ```text
-/config/www/ui-components/smart-entity-timer-card/smart-entity-timer-card.js
+SonoffLAN
+Spook
+Smart Entity Timer
 ```
 
-El recurso registrado usa la versión actualmente definida en `components.json`:
-
-```text
-/local/ui-components/smart-entity-timer-card/smart-entity-timer-card.js?v=<VERSION>
-```
-
-Para utilizar el conjunto completo:
-
-```yaml
-smart_entity_timer: true
-smart_entity_timer_card: true
-```
-
-### Regla general
-
-- `true`: UI Manager administra el componente.
-- `false`: UI Manager lo omite.
-- Cambiar a `false` no desinstala el componente.
-- UI Manager no elimina configuraciones, cuentas ni dispositivos.
+Smart Entity Timer incluye su propia tarjeta y no aparece como frontend independiente.
 
 ---
 
 # Adopción desde HACS
 
-HACS puede seguir utilizándose en laboratorios para probar versiones nuevas y obtener sus huellas.
+HACS puede seguir utilizándose en laboratorios para:
 
-Evita que HACS y UI Manager administren simultáneamente el mismo componente en un equipo de cliente.
+- probar nuevas versiones;
+- validar compatibilidad;
+- calcular SHA-256;
+- detectar cambios antes de modificar el catálogo.
 
-## Tarjetas
+Evita que HACS y UI Manager actualicen simultáneamente el mismo componente en un equipo de cliente.
 
-HACS normalmente utiliza:
-
-```text
-/config/www/community/
-```
-
-UI Manager utiliza:
+Para Smart Entity Timer, HACS y UI Manager utilizan:
 
 ```text
-/config/www/ui-components/
+/config/custom_components/smart_entity_timer
 ```
 
-No mantengas dos recursos Lovelace activos para la misma tarjeta.
-
-## Integraciones
-
-Ambos pueden apuntar físicamente a:
-
-```text
-/config/custom_components/<dominio>
-```
-
-Una vez adoptada por UI Manager, evita actualizar esa integración mediante HACS en ese equipo.
+Una vez adoptado por UI Manager, evita actualizar esa misma integración mediante HACS en ese equipo.
 
 ---
 
 # Mantenimiento normal
+
+Usa:
 
 ```yaml
 diagnostic_only_enabled: false
@@ -987,21 +523,19 @@ local_inventory_enabled: false
 restore_backup_enabled: false
 ```
 
-Deja en `true` únicamente los componentes que deseas administrar.
+UI Manager:
 
-La aplicación:
-
-1. Ejecuta diagnóstico previo.
+1. Ejecuta diagnóstico.
 2. Valida `components.json`.
 3. Comprueba Home Assistant Core.
 4. Omite componentes incompatibles.
 5. Instala componentes ausentes.
 6. Actualiza versiones anteriores.
-7. Repara componentes con huella incorrecta.
-8. Registra recursos de dashboard.
-9. Genera respaldos cuando corresponde.
+7. Repara huellas incorrectas.
+8. Registra recursos de frontend administrados.
+9. Genera respaldos de integraciones cuando corresponde.
 10. Genera el reporte.
-11. Actualiza el inventario de respaldos.
+11. Actualiza inventarios.
 12. Se detiene.
 
 Reporte:
@@ -1012,30 +546,7 @@ Reporte:
 
 ---
 
-# Diagnóstico previo automático
-
-Comprueba:
-
-- Trazabilidad de imagen.
-- Validez del catálogo.
-- Python y `curl`.
-- Módulos Python.
-- Montaje y escritura de `/config`.
-- Carpetas de frontend e integraciones.
-- Espacio libre.
-- Token de Supervisor.
-- Home Assistant Core.
-- DNS de GitHub.
-
-Resultados:
-
-- `PASS`: correcto.
-- `WARN`: observación no bloqueante.
-- `FAIL`: fallo crítico.
-
----
-
-# Ubicación rápida de reportes
+# Reportes
 
 | Reporte | Ruta |
 |---|---|
@@ -1051,18 +562,15 @@ Resultados:
 
 ## `/homeassistant` no existe
 
-Usa la ruta equivalente bajo `/config`.
+Usa la ruta equivalente bajo:
 
-## La tarjeta no se encuentra
-
-1. Abre `/config/www/community`.
-2. Confirma la carpeta creada por HACS.
-3. Busca el JavaScript exacto.
-4. Usa la ruta completa iniciando con `/config`.
+```text
+/config
+```
 
 ## La integración no contiene `manifest.json`
 
-La ruta debe apuntar a la carpeta concreta de la integración.
+La ruta de inventario debe apuntar a la carpeta concreta de la integración.
 
 Ejemplo:
 
@@ -1070,113 +578,78 @@ Ejemplo:
 /config/custom_components/smart_entity_timer
 ```
 
-## La versión indicada no coincide
-
-Abre `manifest.json` y comprueba la versión real instalada.
-
-## No existe `latest_good`
-
-Revisa:
-
-```text
-/config/ui-manager/backups/inventory/latest.txt
-```
-
-## Componente incompatible
-
-El componente se omite antes de descargarse. Actualiza Home Assistant Core o conserva una versión compatible en el catálogo.
-
 ## SHA-256 diferente
 
 No apruebes la actualización hasta comprobar:
 
 - versión correcta;
-- tag o release correcto;
+- tag correcto;
 - URL fija correcta;
 - artefacto oficial;
-- archivo no modificado localmente;
+- ausencia de modificaciones locales;
 - segunda comprobación cuando sea posible.
 
-## La URL funciona pero la SHA no coincide
+## La tarjeta aparece dos veces o existe un error de custom element
 
-Comprueba si descargaste:
+Comprueba **Ajustes → Paneles → Recursos**.
 
-- el archivo del tag correcto;
-- un asset de release diferente;
-- código fuente en lugar del artefacto compilado;
-- un ZIP cuyo SHA no debe compararse directamente con la huella de árbol de una integración.
+Para Smart Entity Timer 1.0.2 debe quedar activo el recurso de la integración:
 
-## Recurso ya registrado
+```text
+/smart_entity_timer_static/smart-entity-timer-card.js?v=1.0.2
+```
 
-No es necesariamente un error. UI Manager puede estar confirmando que el recurso correcto ya existe.
+Elimina recursos antiguos independientes de `/local/ui-components/...` o HACS.
 
 ## Cuándo reiniciar Home Assistant Core
 
-Normalmente después de instalar, actualizar, reparar o restaurar una integración. Las tarjetas frontend suelen requerir recargar el navegador.
+Reinicia después de instalar, actualizar, reparar o restaurar una integración. Para frontend independiente normalmente basta con recargar el navegador.
 
 ---
 
-# Publicar una versión futura de Smart Home UI Manager
+# Publicar una nueva versión de UI Manager
 
-1. Prueba el componente mediante HACS en laboratorio.
-2. Lee las notas de la nueva release.
-3. Identifica el artefacto oficial.
-4. Obtén una URL fija del tag o release.
-5. Obtén y valida la SHA-256.
-6. Modifica `components.json`.
-7. Incrementa `catalog_version`.
-8. Incrementa `version` en `ui_manager/config.yaml`.
-9. Actualiza `CHANGELOG.md`.
-10. Ejecuta:
+1. Actualiza los archivos del repositorio.
+2. Incrementa `version` en `ui_manager/config.yaml`.
+3. Incrementa `catalog_version` cuando cambie `components.json`.
+4. Actualiza `CHANGELOG.md`.
+5. Ejecuta GitHub Actions con:
 
 ```text
 publish=false
 allow_overwrite=false
 ```
 
-11. Confirma `amd64` y `aarch64`.
-12. Ejecuta:
+6. Confirma:
+   - Validate and initialize
+   - Build amd64
+   - Build aarch64
+
+7. Ejecuta:
 
 ```text
 publish=true
 allow_overwrite=false
 ```
 
-13. Confirma los cinco trabajos.
-14. Actualiza primero un laboratorio.
-15. Ejecuta diagnóstico y mantenimiento.
-16. Comprueba el componente actualizado.
-17. Crea el GitHub Release de UI Manager.
-18. Distribuye gradualmente.
+8. Confirma:
+   - Validate and initialize
+   - Build amd64
+   - Build aarch64
+   - Publish multi-architecture manifest
+   - Verify public publication
 
-Nunca sobrescribas una versión ya distribuida.
+9. Actualiza primero una instalación de laboratorio.
+10. Ejecuta diagnóstico y mantenimiento.
+11. Crea el GitHub Release.
+12. Distribuye gradualmente.
 
----
-
-# Regla de versionado
-
-Actualización rutinaria de un componente ya soportado:
-
-```text
-1.1.0 → 1.1.1
-```
-
-Nueva función compatible de UI Manager:
-
-```text
-1.1.x → 1.2.0
-```
-
-Cambio incompatible:
-
-```text
-1.x → 2.0.0
-```
+Nunca sobrescribas una versión publicada.
 
 ---
 
 # Componentes de terceros
 
-Las tarjetas e integraciones administradas pertenecen a sus respectivos autores y conservan sus propias licencias.
+Las tarjetas e integraciones administradas conservan sus propias licencias y autores.
 
-Smart Home UI Manager debe descargar publicaciones fijas configuradas en `components.json` y verificar el contenido mediante SHA-256 antes de instalarlo.
+Smart Home UI Manager descarga publicaciones fijas configuradas en `components.json` y verifica su contenido mediante SHA-256.

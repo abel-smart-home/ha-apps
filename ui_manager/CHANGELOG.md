@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.0
+
+- Actualizado Smart Entity Timer de `0.3.0` a `1.0.2`.
+- Adoptada la nueva distribución todo en uno de Smart Entity Timer.
+- Smart Entity Timer ahora incluye y registra automáticamente `custom:smart-entity-timer-card`.
+- Eliminado Smart Entity Timer Card como componente independiente del catálogo.
+- Eliminada la opción `smart_entity_timer_card` de la configuración y traducciones.
+- Actualizada la huella de árbol aprobada de Smart Entity Timer a `316ae86335fd582c1d71883ba27484b8fdcad014aec8c257e73b7a4699756e81`.
+- Actualizada la URL aprobada al tag `v1.0.2`.
+- Actualizado `catalog_version` a `2026.08.14-1`.
+- Documentada la limpieza única del recurso y carpeta de la tarjeta independiente usados por UI Manager 1.1.x.
+- Conservado el mismo tipo Lovelace `custom:smart-entity-timer-card`, por lo que los dashboards existentes no requieren cambiar su YAML.
+- Se mantiene Home Assistant `2026.7.0` como versión mínima para Smart Entity Timer.
+- Smart Home UI Manager continúa en estado `stable`.
+
 ## 1.1.1
 
 - Actualizada Smart Entity Timer Card de 0.2.2 a 0.3.0.
@@ -62,7 +77,6 @@
 - Agregada firma Cosign para imágenes y manifiesto multi-arquitectura.
 - La instalación en Home Assistant ya no necesita compilar la imagen localmente.
 - Conservados los modos operativos de diagnóstico, inventario, restauración y mantenimiento.
-
 
 ## 0.6.0
 
