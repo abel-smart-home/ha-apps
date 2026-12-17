@@ -18,10 +18,84 @@ OPTIONS_FILE = Path("/data/options.json")
 CONFIG_ROOT = Path("/config")
 REPORT_DIR = Path("/config/ui-manager/checksum-candidates")
 MAX_HISTORICAL_REPORTS = 20
+CATALOG_FILE = Path("/components.json")
+
+# Carpetas de HACS confirmadas o convencionales; el archivo debe existir.
+HACS_FRONTEND_DIRS = {
+    "mini_graph_card": "mini-graph-card",
+    "mushroom": "lovelace-mushroom",
+    "modern_circular_gauge": "modern-circular-gauge",
+}
 
 
 class InventoryError(Exception):
     """Error de validación del inventario local."""
+
+
+def selected_component(options: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
+    """Resolve a preset without silently choosing between two installed copies."""
+    choice = read_option(options, "local_inventory_component") or "manual"
+    if choice == "manual":
+        return {}, {}
+    catalog = read_json(CATALOG_FILE)
+    entries = catalog.get("components", [])
+    if not isinstance(entries, list):
+        raise InventoryError("El catálogo no contiene componentes válidos")
+    component = next((item for item in entries if isinstance(item, dict) and item.get("id") == choice), None)
+    if component is None:
+        raise InventoryError(f"Componente no encontrado en el catálogo: {choice}")
+    kind = component.get("type", "")
+    source = read_option(options, "local_inventory_source") or "automatico"
+    if source not in {"automatico", "hacs", "ui_manager"}:
+        raise InventoryError("Origen no válido")
+    if kind == "integration":
+        domain = component.get("integration_id", "")
+        if not isinstance(domain, str) or not domain or "/" in domain or domain in {".", ".."}:
+            raise InventoryError("Dominio inválido en el catálogo")
+        candidates = {"compartida": CONFIG_ROOT / "custom_components" / domain}
+    elif kind == "frontend":
+        folder = HACS_FRONTEND_DIRS.get(choice)
+        filename = component.get("filename", "")
+        install_dir = component.get("install_dir", "")
+        if not folder or not isinstance(filename, str) or Path(filename).name != filename or not isinstance(install_dir, str):
+            raise InventoryError("No hay rutas conocidas para esta tarjeta")
+        # install_dir is a /config path in the distributed catalog.
+        if not install_dir.startswith("/config/"):
+            raise InventoryError("Ruta de instalación inválida en el catálogo")
+        candidates = {
+            "hacs": CONFIG_ROOT / "www" / "community" / folder / filename,
+            "ui_manager": CONFIG_ROOT / install_dir.removeprefix("/config/") / filename,
+        }
+    else:
+        raise InventoryError("Tipo de componente no válido en el catálogo")
+
+    if kind == "integration":
+        chosen_source, chosen_path = next(iter(candidates.items()))
+    elif source == "automatico":
+        found = [(name, path) for name, path in candidates.items() if path.is_file()]
+        if len(found) > 1:
+            raise InventoryError("Hay copias de HACS y UI Manager; selecciona el origen en la configuración")
+        if not found:
+            raise InventoryError("No se encontró la tarjeta en las rutas conocidas de HACS ni UI Manager")
+        chosen_source, chosen_path = found[0]
+    else:
+        chosen_source, chosen_path = source, candidates[source]
+        if not chosen_path.is_file():
+            raise InventoryError(f"No se encontró la copia seleccionada: {chosen_path}")
+    url = component.get("url", "")
+    parts = url.split("/") if isinstance(url, str) else []
+    repo = "/".join(parts[:5]) if len(parts) >= 5 and parts[:3] == ["https:", "", "github.com"] else "no disponible"
+    return {
+        "type": kind,
+        "name": str(component.get("name", choice)),
+        "path": str(chosen_path),
+    }, {
+        "source": chosen_source,
+        "repository": repo,
+        "approved_version": str(component.get("version", "no disponible")),
+        "approved_sha256": str(component.get("sha256", "")),
+        "catalog_version": str(catalog.get("catalog_version", "no disponible")),
+    }
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -277,22 +351,22 @@ def inventory_integration(
 
 def main() -> int:
     options = read_json(OPTIONS_FILE)
+    try:
+        preset, metadata = selected_component(options)
+        inventory_type = normalize_inventory_type(preset.get("type") or read_option(options, "local_inventory_type"))
+    except InventoryError as error:
+        print(f"[inventory] ERROR: {error}", file=sys.stderr, flush=True)
+        return 1
 
-    inventory_type = normalize_inventory_type(
-        read_option(options, "local_inventory_type")
-    )
-
-    configured_name = read_option(
+    configured_name = preset.get("name") or read_option(
         options,
         "local_inventory_name",
     )
 
-    configured_version = read_option(
-        options,
-        "local_inventory_version",
-    )
+    # A stale manual value is not evidence about a selected preset.
+    configured_version = "" if preset else read_option(options, "local_inventory_version")
 
-    raw_path = read_option(
+    raw_path = preset.get("path") or read_option(
         options,
         "local_inventory_path",
     )
@@ -342,6 +416,16 @@ def main() -> int:
             f"SHA-256: {result['checksum']}",
             f"Tamaño en bytes: {result['size']}",
             f"Detalle: {result['detail']}",
+            *([
+                f"Origen de la copia: {metadata['source']}",
+                f"Repositorio del creador: {metadata['repository']}",
+                f"Catálogo: {metadata['catalog_version']}",
+                f"Versión aprobada en catálogo: {metadata['approved_version']}",
+                "Comparación con catálogo: " + (
+                    "HUELLA COINCIDE" if result['checksum'] == metadata['approved_sha256']
+                    else "HUELLA DIFERENTE; revisar versión y contenido"
+                ),
+            ] if metadata else []),
             "",
             "USO RECOMENDADO",
             "-" * 68,

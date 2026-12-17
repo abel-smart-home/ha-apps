@@ -8,18 +8,24 @@ configuration:
   local_inventory_enabled:
     name: Local SHA-256 inventory
     description: Calculates the checksum of an installed component without modifying it.
+  local_inventory_component:
+    name: Component to inventory
+    description: Select a known component or manual to enter its details.
+  local_inventory_source:
+    name: Card source
+    description: Automatic detects one copy; if both exist, choose HACS or UI Manager. Integrations share a directory.
   local_inventory_type:
     name: Component type
-    description: Select frontend for a JavaScript card or integration for a custom integration.
+    description: Manual selection only. Select frontend for a card or integration for an integration.
   local_inventory_name:
     name: Component name
-    description: Name shown in the inventory report.
+    description: Manual selection only. Name shown in the inventory report.
   local_inventory_version:
     name: Declared version
-    description: Version being evaluated in the laboratory.
+    description: Manual selection only. Version being evaluated in the laboratory.
   local_inventory_path:
     name: Local path
-    description: Use a path inside /config; do not use /homeassistant.
+    description: Manual selection only. Use a path inside /config; do not use /homeassistant.
   restore_backup_enabled:
     name: Restore backup
     description: Enables the exclusive manual restore mode.
@@ -49,4 +55,4 @@ configuration:
     description: Installs, verifies, backs up and updates Spook.
   smart_entity_timer:
     name: Manage Smart Entity Timer
-    description: Installs, verifies, backs up and updates Smart Entity Timer 1.0.2 with its bundled dashboard card. Disabled by default.
+    description: Installs, verifies, backs up and updates Smart Entity Timer with its bundled card. Disabled by default.

@@ -1,10 +1,18 @@
+# Changelog
+
+## 1.3.0
+
+- Agregada selección de componentes conocidos para el inventario local, con detección de rutas y elección entre copias HACS y UI Manager.
+- El reporte incluye repositorio, versión y huella aprobada del catálogo y resultado de comparación local.
+- Conservado el inventario manual; los campos manuales no afectan a las selecciones conocidas.
+- Agregada guía paso a paso y prompt para revisar resultados con ChatGPT.
+- Corregida la descripción de Smart Entity Timer que mencionaba una versión anterior.
+
 ## 1.2.1
 
 - Actualizado Smart Entity Timer a 1.0.3, SonoffLAN a 3.13.3 y Mushroom a 5.4.0; verificadas las huellas frente a las fuentes oficiales.
 - Mini Graph Card 0.13.0 permanece sin cambios. Catálogo 2026.12.17-1.
 - Sin cambios en la lógica de instalación y verificación.
-
-# Changelog
 
 ## 1.2.0
 
