@@ -8,18 +8,24 @@ configuration:
   local_inventory_enabled:
     name: Inventario local SHA-256
     description: Calcula la huella de un componente ya instalado sin modificarlo.
+  local_inventory_component:
+    name: Componente para inventariar
+    description: Selecciona un componente conocido o manual para escribir sus datos.
+  local_inventory_source:
+    name: Origen de la tarjeta
+    description: Automático detecta una copia; si existen dos, elige HACS o UI Manager. Las integraciones comparten carpeta.
   local_inventory_type:
     name: Tipo de componente
-    description: Selecciona frontend para una tarjeta JavaScript o integration para una integración personalizada.
+    description: Solo para selección manual. Elige frontend para tarjeta o integration para integración.
   local_inventory_name:
     name: Nombre del componente
-    description: Nombre que aparecerá en el reporte de inventario.
+    description: Solo para selección manual. Nombre que aparecerá en el reporte.
   local_inventory_version:
     name: Versión indicada
-    description: Versión que estás evaluando en el laboratorio.
+    description: Solo para selección manual. Versión que estás evaluando en el laboratorio.
   local_inventory_path:
     name: Ruta local
-    description: Usa una ruta dentro de /config; no utilices /homeassistant.
+    description: Solo para selección manual. Usa una ruta dentro de /config; no utilices /homeassistant.
   restore_backup_enabled:
     name: Restaurar respaldo
     description: Activa el modo exclusivo de restauración manual.
@@ -49,4 +55,4 @@ configuration:
     description: Instala, verifica, respalda y actualiza Spook.
   smart_entity_timer:
     name: Administrar Smart Entity Timer
-    description: Instala, verifica, respalda y actualiza Smart Entity Timer 1.0.2 con su tarjeta de dashboard integrada. Permanece desactivado por defecto.
+    description: Instala, verifica, respalda y actualiza Smart Entity Timer con su tarjeta integrada. Desactivado por defecto.
