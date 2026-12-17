@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "catalog_version": "2026.08.14-1",
+  "catalog_version": "2026.12.17-1",
   "components": [
     {
       "id": "mini_graph_card",
@@ -20,9 +20,9 @@
       "name": "Mushroom",
       "option": "mushroom",
       "type": "frontend",
-      "version": "5.2.2",
-      "url": "https://github.com/piitaya/lovelace-mushroom/releases/download/v5.2.2/mushroom.js",
-      "sha256": "64b170b1a5a6da0029cd30b54518fd9cc2b8cd713e34ba1d0a05739c08e32796",
+      "version": "5.4.0",
+      "url": "https://github.com/piitaya/lovelace-mushroom/releases/download/v5.4.0/mushroom.js",
+      "sha256": "f8bf43b55625bdd9214c79436c337901349fe5cac247b53a87d183165b65c680",
       "install_dir": "/config/www/ui-components/mushroom",
       "filename": "mushroom.js",
       "resource_url": "/local/ui-components/mushroom/mushroom.js",
@@ -46,9 +46,9 @@
       "name": "SonoffLAN",
       "option": "sonofflan",
       "type": "integration",
-      "version": "3.12.2",
-      "url": "https://github.com/AlexxIT/SonoffLAN/archive/refs/tags/v3.12.2.zip",
-      "sha256": "e86bba20ef02043e3f6f7a6e256cd6fc777d8e6fc51b503b98187a5a02e7a1c9",
+      "version": "3.13.3",
+      "url": "https://github.com/AlexxIT/SonoffLAN/archive/refs/tags/v3.13.3.zip",
+      "sha256": "528cc988a8ae5213aa473a2fb19f3d254484e31c2faea144a5c438e9232c25f7",
       "integration_id": "sonoff",
       "source_folder": "sonoff",
       "min_home_assistant": "2023.2.0"
@@ -70,9 +70,9 @@
       "name": "Smart Entity Timer",
       "option": "smart_entity_timer",
       "type": "integration",
-      "version": "1.0.2",
-      "url": "https://github.com/abel-smart-timer/smart-entity-timer/archive/refs/tags/v1.0.2.zip",
-      "sha256": "316ae86335fd582c1d71883ba27484b8fdcad014aec8c257e73b7a4699756e81",
+      "version": "1.0.3",
+      "url": "https://github.com/abel-smart-timer/smart-entity-timer/archive/refs/tags/v1.0.3.zip",
+      "sha256": "3b0dc305f63cf2d84f9ed4a9e2a22cd2a23e339d1dd4328c0cd94233accb889a",
       "integration_id": "smart_entity_timer",
       "source_folder": "smart_entity_timer",
       "min_home_assistant": "2026.7.0"
