@@ -1,3 +1,9 @@
+## 1.2.1
+
+- Actualizado Smart Entity Timer a 1.0.3, SonoffLAN a 3.13.3 y Mushroom a 5.4.0; verificadas las huellas frente a las fuentes oficiales.
+- Mini Graph Card 0.13.0 permanece sin cambios. Catálogo 2026.12.17-1.
+- Sin cambios en la lógica de instalación y verificación.
+
 # Changelog
 
 ## 1.2.0
