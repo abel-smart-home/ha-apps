@@ -99,6 +99,36 @@ Si no hay espacio suficiente, UI Manager se detiene antes de modificar component
 
 # Inventario local SHA-256
 
+## Selección sencilla de componentes conocidos (1.3.0)
+
+1. En **Configuración**, activa **Inventario local SHA-256**. Desactiva **Solo diagnóstico** y **Restaurar respaldo**.
+2. En **Componente para inventariar**, selecciona `mushroom`, `mini_graph_card`, `modern_circular_gauge`, `sonofflan`, `spook` o `smart_entity_timer`.
+3. Para una tarjeta, deja **Origen de la tarjeta** en `automatico`. Si hay copias de HACS y UI Manager, el inventario se detiene y te pide seleccionar `hacs` o `ui_manager`. Si eliges un origen que no existe, informa el error; no sustituye otra copia.
+4. Guarda e inicia la aplicación. El inventario lee los archivos y se detiene. No instala ni actualiza componentes.
+5. Abre `/config/ui-manager/checksum-candidates/latest.txt`. Comprueba la fecha: si hubo un error antes de generar el reporte, `latest.txt` puede ser de una ejecución anterior. El registro muestra el error.
+6. Al terminar, desactiva el inventario antes de ejecutar mantenimiento normal.
+
+La selección conocida obtiene del catálogo el nombre, tipo, ruta administrada, repositorio, versión aprobada y huella aprobada. La ruta de HACS es conocida por componente y se comprueba si existe. Las integraciones comparten `/config/custom_components/<dominio>`; el selector de origen solo cambia la ruta de las tarjetas.
+
+La versión indicada, nombre, tipo y ruta manuales se ignoran al seleccionar un componente conocido: si quedaron datos de una búsqueda anterior, no se presentan como datos de la nueva. Para inventariar otro componente, selecciona `manual` y llena esos campos como se explica abajo.
+
+**Interpretación:** «Versión aprobada en catálogo» es la versión que administra UI Manager; no implica que sea la más reciente en GitHub. La versión detectada de integración se lee de `manifest.json`; la de un JS puede no estar disponible. Una huella diferente solo indica contenido diferente: puede ser otra versión o una modificación. La comparación local no consulta GitHub y no demuestra por sí sola que se trate de una actualización oficial.
+
+## Compartir resultados con ChatGPT
+
+Copia el reporte completo y pégalo después de este texto. Si conoces la versión que acabas de instalar en HACS, escríbela también; si no, indica «desconocida».
+
+```text
+Ayúdame a revisar este inventario de Smart Home UI Manager.
+Componente y versión que creo haber instalado en HACS: [nombre y versión, o desconocida].
+Compara la versión y huella local con el catálogo aprobado y con la publicación oficial del creador en GitHub. Comprueba la URL, el tag, la estructura y el SHA-256 del archivo o árbol según corresponda. Distingue lo comprobado de lo que falta verificar; no confundas la huella de un ZIP con la de la carpeta instalada. Indica si hay una versión candidata y qué pasos faltan antes de actualizar el catálogo. No modifiques el repositorio ni mi instalación sin que te lo pida.
+
+Reporte:
+[pega aquí el contenido completo de latest.txt]
+```
+
+Puedes repetirlo para otros componentes y compartir todos sus reportes juntos. Revisa el contenido antes de compartirlo; las rutas pueden revelar nombres de archivos de tu instalación.
+
 Activa:
 
 ```yaml
