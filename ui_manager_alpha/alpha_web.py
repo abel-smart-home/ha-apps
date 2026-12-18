@@ -103,6 +103,8 @@ def handle(fields):
     if action == "inventory":
         message = ops.inventory_report(fields["key"], fields["source"])
     elif action == "diagnostic":
+        for directory in (ops.ROOT / "www", ops.ROOT / "custom_components", ops.ROOT / "ui-manager"):
+            ops.safe_path(directory)
         for name in ("diagnostics", "state", "reports"):
             ops.snapshot(ops.ROOT / "ui-manager" / name)
         options = {item["option"]: False for item in ops.catalog()}

@@ -348,7 +348,10 @@ def remove(plan, item, path):
     resource_result = ""
     if item["type"] == "frontend" and plan["copia"] == "ui_manager":
         resource_result = remove_resource(item, plan["recursos"])
-    return f"Retirado: {path}\nRespaldo verificado: {backup}\n{resource_result}\n{plan['efectos y pasos pendientes']}\n{plan['mantenimiento']}."
+    return (f"Retirado: {path}\nRespaldo verificado: {backup}\n{resource_result}\n"
+            f"Revisión de recursos: {json.dumps(plan['recursos'], ensure_ascii=False)}\n"
+            f"Referencias: {json.dumps(plan['referencias'], ensure_ascii=False)}\n"
+            f"{plan['efectos y pasos pendientes']}\n{plan['mantenimiento']}.")
 
 
 def restore(plan, item, path):
