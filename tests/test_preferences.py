@@ -44,6 +44,9 @@ class Supervisor:
             self.writes.append(dict(options))
             if self.fault == "before_write":
                 raise prefs.PreferenceError("Respuesta perdida")
+            if self.fault == "race_no_cas":
+                # A concurrent administrator wins just before the unconditional setter.
+                self.raw["minimum_free_space_mb"] = 700
             self.raw = dict(options)
             if self.fault == "after_write":
                 raise prefs.PreferenceError("Respuesta perdida")
@@ -135,6 +138,15 @@ class PreferenceTests(unittest.TestCase):
         self.assertEqual(self.attempt(supervisor)[0], "pendiente")
         self.assertEqual(supervisor.raw["minimum_free_space_mb"], 600)
         self.assertFalse(supervisor.writes)
+
+    def test_M14_documents_residual_non_atomic_api_interval(self):
+        supervisor = Supervisor(historical("1.3.0", 450, 12))
+        supervisor.fault = "race_no_cas"
+        self.assertEqual(self.attempt(supervisor)[0], "completada")
+        # The simulated documented contract has no CAS: the 700 update between
+        # GET and POST is not observable by the later GET. Do not claim atomicity.
+        self.assertEqual(supervisor.raw["minimum_free_space_mb"], 450)
+        self.assertEqual(len(supervisor.writes), 1)
 
     def test_M16_no_filesystem_or_backup_changes(self):
         backup_dir = self.file.parent / "backups"
