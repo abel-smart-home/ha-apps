@@ -1,5 +1,13 @@
 # Smart Home UI Manager 1.4.0
 
+> Rama de laboratorio 1.4.1-alpha.1. Las instrucciones de instalación pública que figuran abajo corresponden a la estable 1.4.0. Las pruebas de actualización de la alpha requieren una VM independiente y la misma identidad local durante cada transición.
+
+## Preferencias en la alpha
+
+En Configuración del complemento se muestran únicamente el espacio libre mínimo (200 MB por defecto, 50–5000) y el límite de respaldos de integración (5 por defecto, 1–20). Al actualizar desde 1.2.0, 1.3.0 o 1.4.0 con opciones antiguas persistidas, el esquema recupera las preferencias numéricas. El inicio manual consulta las opciones propias en Supervisor y retira las claves históricas reconocidas solo si los valores son válidos, coinciden con el fichero efectivo y la configuración se vuelve a verificar. No ejecuta tareas ni elimina respaldos durante este proceso.
+
+Si la depuración queda pendiente, revisa la configuración y conserva los valores originales; no restablezcas predeterminados sin haberlos anotado y aceptado. Las opciones inválidas pueden impedir el arranque y deben corregirse en Configuración de Home Assistant. Si ya restableciste 1.4.0, introduce de nuevo las preferencias personalizadas que conozcas. Tras un error incierto, la aplicación vuelve a consultar antes de informar del resultado, sin repetir el POST a ciegas. Supervisor no ofrece una escritura condicional atómica para esta API: evita editar simultáneamente las opciones durante la migración. Las preferencias actuales se vuelven a consultar al revisar y confirmar mantenimiento.
+
 Administra únicamente los seis componentes conocidos del catálogo: Mini Graph Card, Mushroom, Modern Circular Gauge, SonoffLAN, Spook y Smart Entity Timer (incluida su tarjeta dentro de la integración).
 
 ## Instalar o actualizar el complemento oficial

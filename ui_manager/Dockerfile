@@ -1,11 +1,11 @@
 FROM ghcr.io/home-assistant/base:latest
 
 ARG BUILD_ARCH="unknown"
-ARG BUILD_VERSION="1.4.0"
+ARG BUILD_VERSION="1.4.1-alpha.1"
 ARG BUILD_REVISION="unknown"
 ARG BUILD_DATE="unknown"
 ARG BUILD_SOURCE="https://github.com/abel-smart-home/ha-apps"
-ARG BUILD_IMAGE="ghcr.io/abel-smart-home/smart-home-ui-manager:1.4.0"
+ARG BUILD_IMAGE="ghcr.io/abel-smart-home/smart-home-ui-manager:1.4.1-alpha.1"
 
 ENV \
     UI_MANAGER_APP_VERSION="${BUILD_VERSION}" \
@@ -40,6 +40,7 @@ RUN apk add --no-cache \
 COPY run.sh /run.sh
 COPY web.py /web.py
 COPY operations.py /operations.py
+COPY preferences.py /preferences.py
 COPY register_resource.py /register_resource.py
 COPY component_manager.py /component_manager.py
 COPY backup_manager.py /backup_manager.py

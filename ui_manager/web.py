@@ -9,10 +9,12 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 import operations as ops
+import preferences
 
 CSRF = secrets.token_urlsafe(32)
 PENDING = {}
 TTL = 600
+MIGRATION = None
 
 
 def escape(value):
@@ -33,7 +35,7 @@ body{{font:16px system-ui,sans-serif;line-height:1.5;margin:0 auto;padding:24px;
 h1{{font-size:1.65rem;margin:0}}h2{{font-size:1.2rem}}section{{background:white;border:1px solid #d9e0e6;border-radius:10px;padding:16px;margin:16px 0}}
 button{{font:inherit;background:#137c9d;color:white;border:0;border-radius:6px;padding:8px 14px;cursor:pointer;margin:4px 0}}
 a{{color:#075e83}}button.link{{background:none;color:#075e83;padding:0;text-decoration:underline;border:0}}form{{display:inline-block;margin-right:8px}}dl{{display:grid;grid-template-columns:minmax(130px,1fr) 3fr;gap:6px;margin:12px 0}}dd{{margin:0;overflow-wrap:anywhere}}dt{{font-weight:600}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:#edf2f5;padding:12px}}select,input{{font:inherit;padding:6px;max-width:100%}}
-</style><header><h1>Smart Home UI Manager</h1><p>1.4.0</p>{navigation}</header>{content}</html>"""
+</style><header><h1>Smart Home UI Manager</h1><p>1.4.1-alpha.1</p>{navigation}</header>{content}</html>"""
 
 
 def details(data):
@@ -43,6 +45,9 @@ def details(data):
 def home():
     parts = ["<p>Selecciona una operación. Iniciar o reiniciar la aplicación solo abre esta pantalla.</p>",
              "<p>Los componentes están en /config. Si utilizas HACS, evita operaciones simultáneas sobre la misma copia.</p>"]
+    if MIGRATION and MIGRATION[0] == "pendiente":
+        parts.append("<section><h2>Preferencias pendientes de revisión</h2><p>" + escape(MIGRATION[1]) +
+                     " Revisa las dos opciones en Configuración de la aplicación y vuelve a iniciar.</p></section>")
     for item in ops.catalog():
         key = item["id"]
         parts.append(f"<section><h2>{escape(item['name'])} · {escape(item['type'])}</h2>")
@@ -117,6 +122,7 @@ def handle(fields):
         for name in ("diagnostics", "state", "reports"):
             ops.snapshot(ops.ROOT / "ui-manager" / name)
         options = {item["option"]: False for item in ops.catalog()}
+        options.update(preferences.effective())
         code, output = ops.run_script("preflight.py", [ops.CATALOG, "--mode", "SOLO DIAGNÓSTICO"], options)
         message = f"Diagnóstico (código {code})\n{output}"
     elif action == "manual":
@@ -185,5 +191,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    MIGRATION = preferences.migrate()
+    print(f"[preferencias] {MIGRATION[0]}: {MIGRATION[1]}", flush=True)
     print("Smart Home UI Manager iniciado. Esperando una acción explícita en la interfaz Ingress.", flush=True)
     HTTPServer(("0.0.0.0", 8099), Handler).serve_forever()

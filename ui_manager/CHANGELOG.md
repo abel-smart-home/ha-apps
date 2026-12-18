@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.1-alpha.1
+
+- Migración condicionada de preferencias de espacio y retención mediante la API propia de Supervisor; las opciones antiguas de tareas no se reactivan.
+
 ## 1.4.0
 
 - Interfaz Ingress aprobada en laboratorio, incorporada al complemento oficial con el slug `ui_manager`.

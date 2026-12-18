@@ -15,6 +15,7 @@ from pathlib import Path
 
 import backup_manager as backups
 import local_inventory as inventory
+import preferences
 from checksum_utils import calculate_file_sha256, calculate_tree_sha256
 
 ROOT = Path(os.environ.get("UI_MANAGER_CONFIG_ROOT", "/config"))
@@ -250,7 +251,7 @@ def review(action, key, source, backup=""):
         inspect(item, source)
     plan = {"acción": action, "id": key, "nombre": item["name"], "copia": source,
             "ruta": str(path), "estado": fingerprint(observed), "archivos actuales": observed,
-            "catálogo": fingerprint(item)}
+            "catálogo": fingerprint(item), "preferencias": preferences.effective()}
     if action == "remove":
         if observed is None:
             raise ValueError("No existe la copia seleccionada")
@@ -416,17 +417,10 @@ def run_script(name, args, options):
         return result.returncode, result.stdout + result.stderr
 
 
-def install(item):
+def install(item, selected_preferences=None):
     safety_for_manager(item)
     options = {c["option"]: c["id"] == item["id"] for c in catalog()}
-    # Retain numeric preferences from 1.3.0, never its persistent action flags.
-    previous = backups.read_options(OPTIONS)
-    try:
-        minimum_space = int(previous.get("minimum_free_space_mb", 200))
-    except (TypeError, ValueError):
-        minimum_space = 200
-    options.update({"minimum_free_space_mb": max(50, min(5000, minimum_space)),
-                    "max_integration_backups": backups.configured_backup_limit(previous)})
+    options.update(selected_preferences if selected_preferences is not None else preferences.effective())
     code, result = run_script("preflight.py", [CATALOG, "--mode", "MANTENIMIENTO"], options)
     if code:
         return "Diagnóstico bloqueó la instalación.\n" + result
@@ -456,7 +450,7 @@ def execute(plan):
         elif action == "restore":
             message = restore(plan, item, path)
         else:
-            message = install(item)
+            message = install(item, plan["preferencias"])
     except Exception as error:
         message = f"Operación incompleta: {error}\nDestino: {path}\nExiste en este momento: {path.exists()}\nRevisa respaldos y carpetas temporales antes de repetir."
         try:

@@ -18,6 +18,9 @@ class OperationsTests(unittest.TestCase):
         self.patcher = patch.object(ops, "ROOT", self.root)
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
+        preference_patch = patch.object(ops.preferences, "effective", return_value=dict(ops.preferences.DEFAULTS))
+        preference_patch.start()
+        self.addCleanup(preference_patch.stop)
         self.item = ops.component("smart_entity_timer")
         self.path = ops.known_paths(self.item)["compartida"]
         self.path.mkdir(parents=True)
@@ -140,7 +143,7 @@ class OperationsTests(unittest.TestCase):
         old_options = {c["option"]: True for c in ops.catalog()}
         old_options.update({"restore_backup_enabled": True, "local_inventory_enabled": True,
                             "minimum_free_space_mb": 450, "max_integration_backups": 12})
-        with patch.object(ops.backups, "read_options", return_value=old_options), patch.object(ops, "run_script", return_value=(1, "preflight failed")) as run:
+        with patch.object(ops.preferences, "effective", return_value=ops.preferences.validated(old_options)), patch.object(ops, "run_script", return_value=(1, "preflight failed")) as run:
             result = ops.install(self.item)
         self.assertIn("bloqueó", result)
         options = run.call_args.args[2]
