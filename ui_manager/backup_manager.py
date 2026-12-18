@@ -229,6 +229,12 @@ def create_integration_backup(
     expected_checksum: str = "",
     protected_names: set[str] | None = None,
 ) -> Path:
+    from operations import check_space, safe_path, snapshot
+
+    safe_path(source)
+    safe_path(backup_root)
+    full_snapshot = snapshot(source)
+    check_space(backup_root, full_snapshot)
     if not source.is_dir():
         raise BackupError(f"La carpeta a respaldar no existe: {source}")
 
@@ -254,7 +260,7 @@ def create_integration_backup(
     try:
         shutil.copytree(source, backup_path, symlinks=True)
         copied_checksum = calculate_tree_sha256(backup_path)
-        if copied_checksum != checksum:
+        if copied_checksum != checksum or snapshot(backup_path) != full_snapshot or snapshot(source) != full_snapshot:
             raise BackupError("La copia del respaldo no coincide con el origen")
 
         metadata = {

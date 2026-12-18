@@ -5,9 +5,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ui_manager_alpha"))
-import alpha_operations as ops
-import alpha_web as web
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ui_manager"))
+import operations as ops
+import web as web
 
 
 class OperationsTests(unittest.TestCase):
@@ -99,7 +99,7 @@ class OperationsTests(unittest.TestCase):
             ops.execute(plan)
         self.assertFalse(paths["ui_manager"].exists())
         self.assertTrue(paths["hacs"].exists())
-        self.assertTrue(list((self.root / "ui-manager/alpha-card-backups").rglob("*.js")))
+        self.assertTrue(list((self.root / "ui-manager/card-backups").rglob("*.js")))
 
     def test_path_traversal_and_symlink(self):
         with self.assertRaises(ValueError):
@@ -122,13 +122,34 @@ class OperationsTests(unittest.TestCase):
         self.assertIn("Confirmar operación", content)
         self.assertTrue(self.path.exists())
 
+    def test_cancel_invalidates_token_and_leaves_files_intact(self):
+        before = ops.snapshot(self.path)
+        fields = {"action": "remove", "key": self.item["id"], "source": "compartida", "csrf": web.CSRF}
+        old_tokens = set(web.PENDING)
+        review = web.handle(fields)
+        token, = set(web.PENDING) - old_tokens
+        self.assertIn('name="action" value="cancel"', review)
+        self.assertIn(token, review)
+        cancelled = web.handle({"action": "cancel", "token": token, "csrf": web.CSRF})
+        self.assertIn("Operación cancelada", cancelled)
+        with self.assertRaisesRegex(ValueError, "caducada o ya utilizada"):
+            web.handle({"action": "confirm", "token": token, "csrf": web.CSRF})
+        self.assertEqual(ops.snapshot(self.path), before)
+
     def test_install_uses_only_selected_options(self):
-        with patch.object(ops, "run_script", return_value=(1, "preflight failed")) as run:
+        old_options = {c["option"]: True for c in ops.catalog()}
+        old_options.update({"restore_backup_enabled": True, "local_inventory_enabled": True,
+                            "minimum_free_space_mb": 450, "max_integration_backups": 12})
+        with patch.object(ops.backups, "read_options", return_value=old_options), patch.object(ops, "run_script", return_value=(1, "preflight failed")) as run:
             result = ops.install(self.item)
         self.assertIn("bloqueó", result)
         options = run.call_args.args[2]
         for item in ops.catalog():
             self.assertEqual(options[item["option"]], item["id"] == self.item["id"])
+        self.assertEqual(options["minimum_free_space_mb"], 450)
+        self.assertEqual(options["max_integration_backups"], 12)
+        self.assertNotIn("restore_backup_enabled", options)
+        self.assertNotIn("local_inventory_enabled", options)
 
 
 if __name__ == "__main__":

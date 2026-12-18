@@ -6,13 +6,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ui_manager_alpha"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ui_manager"))
 import component_manager as manager
 
 
 class InstallTests(unittest.TestCase):
     def test_catalog_and_frontend_hash_gate(self):
-        _, entries = manager.load_catalog(Path(__file__).resolve().parents[1] / "ui_manager_alpha/components.json")
+        _, entries = manager.load_catalog(Path(__file__).resolve().parents[1] / "ui_manager/components.json")
         self.assertEqual(len(entries), 6)
         approved = next(entry for entry in entries if entry.component_id == "mushroom")
         with tempfile.TemporaryDirectory() as tmp:

@@ -6,17 +6,17 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'ui_manager_alpha'))
+sys.path.insert(0, str(ROOT / 'ui_manager'))
 import local_inventory as inv
 
 
 class InventoryTests(unittest.TestCase):
     def test_all_six_catalog_items_are_selectable(self):
-        catalog = json.loads((ROOT / 'ui_manager_alpha/components.json').read_text())
+        catalog = json.loads((ROOT / 'ui_manager/components.json').read_text())
         self.assertEqual(len(catalog['components']), 6)
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
-            with patch.object(inv, 'CONFIG_ROOT', base), patch.object(inv, 'CATALOG_FILE', ROOT / 'ui_manager_alpha/components.json'):
+            with patch.object(inv, 'CONFIG_ROOT', base), patch.object(inv, 'CATALOG_FILE', ROOT / 'ui_manager/components.json'):
                 for item in catalog['components']:
                     if item['type'] == 'integration':
                         target = base / 'custom_components' / item['integration_id']
@@ -57,7 +57,7 @@ class InventoryTests(unittest.TestCase):
             for card in (hacs, managed):
                 card.parent.mkdir(parents=True)
                 card.write_text('x')
-            with patch.object(inv, 'CONFIG_ROOT', base), patch.object(inv, 'CATALOG_FILE', ROOT / 'ui_manager_alpha/components.json'):
+            with patch.object(inv, 'CONFIG_ROOT', base), patch.object(inv, 'CATALOG_FILE', ROOT / 'ui_manager/components.json'):
                 with self.assertRaises(inv.InventoryError):
                     inv.selected_component({'local_inventory_component': 'mini_graph_card'})
                 selected, _ = inv.selected_component({'local_inventory_component': 'mini_graph_card', 'local_inventory_source': 'hacs'})

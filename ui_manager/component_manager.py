@@ -12,7 +12,7 @@ import sys
 import tempfile
 import zipfile
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from checksum_utils import calculate_file_sha256, calculate_tree_sha256
@@ -135,8 +135,8 @@ def required_text(item: dict[str, Any], key: str, component_id: str) -> str:
 
 
 def validate_config_path(path_text: str, field_name: str, component_id: str) -> None:
-    path = Path(path_text)
-    if not path.is_absolute() or not path_text.startswith("/config/"):
+    path = PurePosixPath(path_text)
+    if not path.is_absolute() or not path_text.startswith("/config/") or ".." in path.parts or "\\" in path_text:
         raise CatalogError(
             f"{component_id}: {field_name} debe estar dentro de /config"
         )
@@ -279,9 +279,9 @@ def load_catalog(path: Path) -> tuple[str, list[Component]]:
 
 
 def map_config_path(path_text: str) -> Path:
-    path = Path(path_text)
+    path = PurePosixPath(path_text)
     relative = path.relative_to("/config")
-    return CONFIG_ROOT / relative
+    return CONFIG_ROOT.joinpath(*relative.parts)
 
 
 def read_version_file(path: Path) -> str:

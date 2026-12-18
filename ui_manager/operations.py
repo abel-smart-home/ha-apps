@@ -1,4 +1,4 @@
-"""Controlled operations for the alpha. All paths are derived from the catalog."""
+"""Controlled operations. All paths are derived from the catalog."""
 from __future__ import annotations
 
 import hashlib
@@ -151,7 +151,7 @@ def validated_backup(item, name):
 
 
 def report(message):
-    root = safe_path(ROOT / "ui-manager/alpha-reports")
+    root = safe_path(ROOT / "ui-manager/operation-reports")
     root.mkdir(parents=True, exist_ok=True)
     name = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
     path = safe_path(root / (name + ".txt"))
@@ -265,8 +265,8 @@ def review(action, key, source, backup=""):
             "Conserva los demás archivos, incluso el marcador de versión. "
             "Revisa recursos en Ajustes > Paneles > Recursos y en HACS. Pueden quedar tarjetas rotas. "
             "Recarga el navegador. Referencias YAML y paneles no comprobadas.")
-        plan["mantenimiento"] = ("No hay selección persistente en la alpha. Una instalación posterior requiere acción explícita. "
-                                 "Desmarca también el componente en el complemento estable si lo utilizas.")
+        plan["mantenimiento"] = ("No hay selección persistente en UI Manager. Una instalación posterior requiere acción explícita. "
+                                 "Si HACS administra la copia, revisa su configuración por separado.")
     elif action == "restore":
         if item["type"] != "integration":
             raise ValueError("Restauración automática limitada a integraciones")
@@ -308,7 +308,7 @@ def integration_backup(item, path, expected, reason):
     manifest = backups.read_json(path / "manifest.json")
     if manifest.get("domain") != item["integration_id"] or not manifest.get("version"):
         raise ValueError("Manifest sin dominio o versión válida; no se retirarán archivos")
-    staging = root / (".alpha-backup-" + uuid.uuid4().hex)
+    staging = root / (".ui-manager-backup-" + uuid.uuid4().hex)
     copy_verified(path, staging, expected)
     checksum = calculate_tree_sha256(staging)
     metadata = {"schema_version": 2, "created_at": datetime.now(timezone.utc).isoformat(),
@@ -328,7 +328,7 @@ def remove(plan, item, path):
     if item["type"] == "integration":
         backup = integration_backup(item, path, expected, "pre_uninstall")
     else:
-        root = safe_path(ROOT / "ui-manager/alpha-card-backups" / item["id"] / uuid.uuid4().hex)
+        root = safe_path(ROOT / "ui-manager/card-backups" / item["id"] / uuid.uuid4().hex)
         root.mkdir(parents=True)
         backup = root / path.name
         copy_verified(path, backup, expected)
@@ -336,7 +336,7 @@ def remove(plan, item, path):
     if snapshot(path) != expected:
         raise ValueError(f"La copia cambió; respaldo conservado en {backup}")
     # Rename first. The original remains recoverable in the verified backup.
-    quarantine = safe_path(path.with_name(path.name + ".alpha-removed-" + uuid.uuid4().hex))
+    quarantine = safe_path(path.with_name(path.name + ".ui-manager-removed-" + uuid.uuid4().hex))
     path.rename(quarantine)
     try:
         if quarantine.is_dir():
@@ -360,8 +360,8 @@ def restore(plan, item, path):
     current = plan["archivos actuales"]
     path.parent.mkdir(parents=True, exist_ok=True)
     safety = integration_backup(item, path, current, "pre_restore") if current is not None else None
-    staging = safe_path(path.with_name(path.name + ".alpha-stage-" + uuid.uuid4().hex))
-    old = safe_path(path.with_name(path.name + ".alpha-previous-" + uuid.uuid4().hex))
+    staging = safe_path(path.with_name(path.name + ".ui-manager-stage-" + uuid.uuid4().hex))
+    old = safe_path(path.with_name(path.name + ".ui-manager-previous-" + uuid.uuid4().hex))
     copy_verified(info.path, staging, expected)
     if snapshot(path) != current:
         raise ValueError(f"Destino cambió; staging conservado en {staging}")
@@ -419,7 +419,14 @@ def run_script(name, args, options):
 def install(item):
     safety_for_manager(item)
     options = {c["option"]: c["id"] == item["id"] for c in catalog()}
-    options.update({"minimum_free_space_mb": 200, "max_integration_backups": 5})
+    # Retain numeric preferences from 1.3.0, never its persistent action flags.
+    previous = backups.read_options(OPTIONS)
+    try:
+        minimum_space = int(previous.get("minimum_free_space_mb", 200))
+    except (TypeError, ValueError):
+        minimum_space = 200
+    options.update({"minimum_free_space_mb": max(50, min(5000, minimum_space)),
+                    "max_integration_backups": backups.configured_backup_limit(previous)})
     code, result = run_script("preflight.py", [CATALOG, "--mode", "MANTENIMIENTO"], options)
     if code:
         return "Diagnóstico bloqueó la instalación.\n" + result
@@ -440,7 +447,7 @@ def execute(plan):
     item = component(plan["id"])
     path = known_paths(item)[plan["copia"]]
     action = plan["acción"]
-    reports = safe_path(ROOT / "ui-manager/alpha-reports")
+    reports = safe_path(ROOT / "ui-manager/operation-reports")
     reports.mkdir(parents=True, exist_ok=True)
     check_space(reports, None, 1024 * 1024)
     try:

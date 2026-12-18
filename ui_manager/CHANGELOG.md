@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0
+
+- Interfaz Ingress aprobada en laboratorio, incorporada al complemento oficial con el slug `ui_manager`.
+- Consulta de las seis entradas del catálogo y copias conocidas, inventario local, diagnóstico y mantenimiento individual.
+- Revisión y confirmación de eliminación y restauración con comprobación de estado y respaldo verificable.
+- Cancelar o volver desde la revisión invalida la confirmación. Iniciar, actualizar o reiniciar deja la aplicación en espera.
+- Actualización directa desde 1.3.0 con los componentes, reportes y respaldos existentes en /config; se ignoran las selecciones antiguas de acciones.
+- Validación funcional comunicada por el propietario en HAOS amd64 con Core 2026.12.2, y validaciones automatizadas multi-arquitectura. Véase [VALIDACION.md](VALIDACION.md).
+
 ## 1.3.0
 
 - Agregada selección de componentes conocidos para el inventario local, con detección de rutas y elección entre copias HACS y UI Manager.

@@ -34,7 +34,9 @@ env:
 jobs:
   init:
     name: Validate and initialize
-    if: github.ref == 'refs/heads/main'
+    # A release branch may be compiled for validation, but publication is only
+    # permitted from the official main branch.
+    if: github.ref == 'refs/heads/main' || inputs.publish == 'false'
     runs-on: ubuntu-24.04
 
     outputs:
@@ -50,6 +52,11 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v6
 
+      - name: Run automated tests
+        run: |
+          python3 -m pip install packaging websocket-client
+          python3 -m unittest discover -s tests -v
+
       - name: Validate application files
         shell: bash
         run: |
@@ -62,6 +69,8 @@ jobs:
             ui_manager/components.json
             ui_manager/CHANGELOG.md
             ui_manager/build_metadata.py
+            ui_manager/web.py
+            ui_manager/operations.py
             .github/scripts/verify-public-images.py
           )
 
@@ -283,6 +292,17 @@ jobs:
             --retries 12 \
             --delay 10 \
             --output /tmp/publication-verification.json
+
+      - uses: docker/setup-qemu-action@v3
+
+      - name: Verify runtime on both published architectures
+        shell: bash
+        run: |
+          set -euo pipefail
+          for platform in linux/amd64 linux/arm64; do
+            docker run --rm --pull always --platform "$platform" --entrypoint python3 '${{ needs.init.outputs.image_ref }}' /component_manager.py --validate-only /components.json
+            docker run --rm --platform "$platform" --entrypoint python3 '${{ needs.init.outputs.image_ref }}' -c 'import web, operations, packaging, websocket; assert len(operations.catalog()) == 6; assert not web.PENDING; print("Runtime OK")'
+          done
 
       - name: Write publication summary
         shell: bash

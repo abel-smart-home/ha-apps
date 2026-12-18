@@ -8,7 +8,7 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-import alpha_operations as ops
+import operations as ops
 
 CSRF = secrets.token_urlsafe(32)
 PENDING = {}
@@ -19,19 +19,21 @@ def escape(value):
     return html.escape(str(value), quote=True)
 
 
-def form(fields, label):
+def form(fields, label, *, link=False):
     hidden = "".join(f'<input type="hidden" name="{escape(k)}" value="{escape(v)}">' for k, v in fields.items())
-    return f'<form method="post" action="./">{hidden}<input type="hidden" name="csrf" value="{CSRF}"><button>{escape(label)}</button></form>'
+    button_class = ' class="link"' if link else ''
+    return f'<form method="post" action="./">{hidden}<input type="hidden" name="csrf" value="{CSRF}"><button{button_class}>{escape(label)}</button></form>'
 
 
-def page(content):
+def page(content, return_token=None):
+    navigation = form({"action": "cancel", "token": return_token}, "Volver a los componentes", link=True) if return_token else '<a href="./">Volver a los componentes</a>'
     return f"""<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Smart Home UI Manager ALPHA</title><style>
+<title>Smart Home UI Manager</title><style>
 body{{font:16px system-ui,sans-serif;line-height:1.5;margin:0 auto;padding:24px;max-width:1050px;color:#172332;background:#f6f8fa}}
 h1{{font-size:1.65rem;margin:0}}h2{{font-size:1.2rem}}section{{background:white;border:1px solid #d9e0e6;border-radius:10px;padding:16px;margin:16px 0}}
 button{{font:inherit;background:#137c9d;color:white;border:0;border-radius:6px;padding:8px 14px;cursor:pointer;margin:4px 0}}
-a{{color:#075e83}}form{{display:inline-block;margin-right:8px}}dl{{display:grid;grid-template-columns:minmax(130px,1fr) 3fr;gap:6px;margin:12px 0}}dd{{margin:0;overflow-wrap:anywhere}}dt{{font-weight:600}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:#edf2f5;padding:12px}}select,input{{font:inherit;padding:6px;max-width:100%}}
-</style><header><h1>Smart Home UI Manager ALPHA</h1><p>1.4.0-alpha.1 · Laboratorio</p><a href="./">Volver a los componentes</a></header>{content}</html>"""
+a{{color:#075e83}}button.link{{background:none;color:#075e83;padding:0;text-decoration:underline;border:0}}form{{display:inline-block;margin-right:8px}}dl{{display:grid;grid-template-columns:minmax(130px,1fr) 3fr;gap:6px;margin:12px 0}}dd{{margin:0;overflow-wrap:anywhere}}dt{{font-weight:600}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:#edf2f5;padding:12px}}select,input{{font:inherit;padding:6px;max-width:100%}}
+</style><header><h1>Smart Home UI Manager</h1><p>1.4.0</p>{navigation}</header>{content}</html>"""
 
 
 def details(data):
@@ -40,7 +42,7 @@ def details(data):
 
 def home():
     parts = ["<p>Selecciona una operación. Iniciar o reiniciar la aplicación solo abre esta pantalla.</p>",
-             "<p>Comparte los componentes de /config con el complemento estable. No ejecutes ambos mantenimientos a la vez.</p>"]
+             "<p>Los componentes están en /config. Si utilizas HACS, evita operaciones simultáneas sobre la misma copia.</p>"]
     for item in ops.catalog():
         key = item["id"]
         parts.append(f"<section><h2>{escape(item['name'])} · {escape(item['type'])}</h2>")
@@ -94,12 +96,19 @@ def confirm(token):
     return ops.execute(pending[1])
 
 
+def cancel(token):
+    PENDING.pop(token, None)
+    return page('<h2>Operación cancelada</h2><p>La confirmación ha quedado invalidada.</p>')
+
+
 def handle(fields):
     if not secrets.compare_digest(fields.get("csrf", ""), CSRF):
         raise ValueError("Formulario caducado. Abre de nuevo la interfaz.")
     action = fields.get("action")
     if action == "confirm":
         return page("<h2>Resultado</h2><pre>" + escape(confirm(fields["token"])) + "</pre>")
+    if action == "cancel":
+        return cancel(fields["token"])
     if action == "inventory":
         message = ops.inventory_report(fields["key"], fields["source"])
     elif action == "diagnostic":
@@ -127,7 +136,8 @@ def handle(fields):
         token = create_pending(plan)
         return page("<h2>Revisión previa</h2><p>Comprueba las rutas, archivos y consecuencias antes de confirmar. La revisión caduca en 10 minutos.</p>"
                     + "<pre>" + escape(json.dumps(plan, ensure_ascii=False, indent=2)) + "</pre>"
-                    + form({"action": "confirm", "token": token}, "Confirmar operación") + '<a href="./">Cancelar</a>')
+                    + form({"action": "confirm", "token": token}, "Confirmar operación")
+                    + form({"action": "cancel", "token": token}, "Cancelar", link=True), return_token=token)
     else:
         raise ValueError("Operación desconocida")
     return page("<h2>Resultado</h2><pre>" + escape(message) + "</pre>")
@@ -175,5 +185,5 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print("Alpha iniciada. Esperando una acción explícita en la interfaz Ingress.", flush=True)
+    print("Smart Home UI Manager iniciado. Esperando una acción explícita en la interfaz Ingress.", flush=True)
     HTTPServer(("0.0.0.0", 8099), Handler).serve_forever()

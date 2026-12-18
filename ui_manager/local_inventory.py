@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -157,8 +158,15 @@ def resolve_config_path(raw_path: str) -> Path:
 
     candidate = Path(raw_path)
 
+    if ".." in candidate.parts:
+        raise InventoryError("No se permiten segmentos .. en la ruta")
+
     if not candidate.is_absolute():
         candidate = CONFIG_ROOT / raw_path.lstrip("/")
+
+    absolute = Path(os.path.abspath(candidate))
+    if any(part.is_symlink() for part in (absolute, *absolute.parents)):
+        raise InventoryError("No se permiten enlaces simbólicos en la ruta")
 
     try:
         resolved_candidate = candidate.resolve(strict=True)
@@ -258,7 +266,7 @@ def inventory_frontend(
         "name": configured_name or path.stem,
         "type": "frontend",
         "version_configured": configured_version or "no indicada",
-        "version_detected": "no disponible en el archivo",
+        "version_detected": "desconocida",
         "domain": "no aplica",
         "checksum_type": "archivo",
         "checksum": checksum,
@@ -279,6 +287,9 @@ def inventory_integration(
         raise InventoryError(
             "Para integration, local_inventory_path debe apuntar a una carpeta"
         )
+
+    if any(entry.is_symlink() for entry in path.rglob("*")):
+        raise InventoryError("La integración contiene enlaces simbólicos")
 
     manifest_path = path / "manifest.json"
 
@@ -340,7 +351,7 @@ def inventory_integration(
         ),
         "type": "integration",
         "version_configured": configured_version or "no indicada",
-        "version_detected": detected_version or "no indicada",
+        "version_detected": detected_version or "desconocida",
         "domain": detected_domain or path.name,
         "checksum_type": "árbol de archivos",
         "checksum": checksum,
