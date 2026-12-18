@@ -34,6 +34,7 @@ env:
 jobs:
   init:
     name: Validate and initialize
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
 
     outputs:
