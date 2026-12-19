@@ -60,6 +60,8 @@ def safe_path(path):
     if not path.is_absolute() or ".." in path.parts or not path.is_relative_to(ROOT) or path == ROOT:
         raise ValueError(f"Ruta no autorizada: {path}")
     mounts = linux_mountpoints()
+    if any(mount.is_relative_to(path) for mount in mounts):
+        raise ValueError(f"Montaje anidado no autorizado: {path}")
     for parent in (path, *path.parents):
         if parent.is_symlink():
             raise ValueError(f"Enlace simbólico no permitido: {parent}")
