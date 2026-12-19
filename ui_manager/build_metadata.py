@@ -38,7 +38,7 @@ class BuildMetadata:
             self.source,
             self.image,
         )
-        return self.prebuilt and all(
+        return all(
             value.strip().lower() not in UNKNOWN_VALUES
             for value in required
         )

@@ -27,6 +27,29 @@ Pulsa Revisar instalación / actualización en la copia UI Manager o compartida.
 
 La confirmación caduca después de diez minutos, se consume al confirmar o cancelar y queda invalidada al reiniciar la aplicación. Cancelar y Volver a los componentes invalidan la revisión. Si el estado cambia antes de confirmar, vuelve a revisar.
 
+## Operación interrumpida en la alpha
+
+Si se interrumpe el mantenimiento, al iniciar se muestra Operación pendiente. La app conserva el expediente de `/config/ui-manager/operations/pending.json`, los archivos temporales identificados, los respaldos y la evidencia disponible. Mientras la operación está pendiente se bloquean nuevas modificaciones y el diagnóstico que escribe reportes. El inicio solo detecta e informa del estado.
+
+1. Pulsa Revisar recuperación. Comprueba componente, fase, archivos, respaldo y recursos. Si hay diferencias externas, intenta resolverlas conservando los datos observados.
+2. Si las verificaciones permiten recuperar el estado anterior, elige Restaurar estado anterior. Si el staging y respaldo requerido son verificables, también puedes elegir Completar operación original.
+3. Revisa y confirma el resultado elegido. Cada interrupción adicional exige otra revisión y confirmación. Cancelar y reiniciar invalidan la autorización, no el expediente.
+4. Comprueba el reporte final y los pasos de Core/HACS indicados. Los respaldos relacionados se conservan mientras sean necesarios. La retención se revisa antes de una instalación/actualización y se ejecuta después de su éxito, nunca al migrar o diagnosticar.
+
+El desistimiento, la restauración y el cierre son operaciones explícitas. La recuperación de una tarjeta interrumpida usa los archivos anterior y de respaldo verificados; la restauración ordinaria de tarjetas históricas sigue siendo manual. Las llamadas Lovelace se verifican individualmente. Un timeout se contrasta consultando de nuevo. Core no ofrece una transacción conjunta con el filesystem y puede cambiar recursos concurrentemente; evita otras modificaciones durante la operación.
+
+### Resolución manual de expedientes no verificables
+
+Si el journal es ilegible, hay un respaldo inválido, aparecen restos de 1.4.0 sin expediente o se detecta un cambio externo, no reinstales ni bajes de versión para eludir el bloqueo. Detén UI Manager y cualquier mantenimiento externo de la copia afectada, y crea antes una copia de seguridad de HAOS y de `/config/ui-manager/operations`, los respaldos, el reporte si existe y los temporales de ese componente. Conserva también los temporales de escrituras del journal, si existen.
+
+Identifica la ruta canónica mediante el catálogo y compara su SHA-256 íntegro con una copia verificable. Para integraciones comprueba dominio, `manifest.json`, metadatos y archivos; el hash del catálogo no incluye todos los archivos de recuperación. Para tarjeta comprueba JS, marcador y recurso de HA. Una carpeta sin metadatos o un staging parcial no basta como respaldo de emergencia. Si no se puede acreditar una copia, usa una copia completa de HAOS o solicita revisión técnica; mantén el journal y los restos.
+
+En caso de que la resolución administrativa haya restituido archivos verificables, reabre la interfaz y comprueba si la revisión permite cerrar la operación. Los expedientes corruptos o las rutas históricas no atribuibles requieren revisión manual: identifica y conserva los archivos/registro exactos en una copia de evidencia antes de retirar del área activa únicamente el expediente o los temporales ya resueltos con autorización explícita. Adjunta las huellas, rutas y acciones realizadas. No borres otras copias ni edites directamente `.storage` o los datos internos de HACS/Supervisor. Si se desconoce el resultado, mantén el bloqueo.
+
+### Coexistencia en laboratorio
+
+La alpha usa `/config/ui-manager/operations`, los respaldos, reportes y las rutas de componentes compartidos de `/config`. Instálala solo en el laboratorio, con identidad experimental independiente cuando se prueba como complemento local. Nunca ejecutes mantenimiento simultáneo desde la 1.4.0 y la alpha. 1.4.0 desconoce el expediente nuevo; comprueba que no hay pendientes antes de retirar la alpha o descender de versión. Los campos de Configuración de la alpha independiente son propios de su slug; para probar actualización real del Supervisor conserva el mismo slug en una VM dedicada. La protección de UI Manager es cooperante y los escritores externos de HACS/Core no participan en su bloqueo. Se detectan cambios observados y se evita sobrescribir un destino aparecido inesperadamente; las ventanas de concurrencia del sistema y de las API siguen existiendo.
+
 ## Laboratorio e inventario SHA-256
 
 En la copia que deseas revisar, pulsa Inventario SHA-256. Si hay dos copias, se muestran separadas. El JS o árbol se lee sin modificarlo. El reporte incluye la versión detectada, la aprobada, la ruta, la comparación y el repositorio del catálogo. El botón de inventario manual admite excepciones dentro de www o custom_components; la versión indicada por el usuario se conserva como dato declarado.

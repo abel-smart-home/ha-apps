@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -16,6 +15,8 @@ from pathlib import Path
 import backup_manager as backups
 import local_inventory as inventory
 import preferences
+import durable
+import transaction
 from checksum_utils import calculate_file_sha256, calculate_tree_sha256
 
 ROOT = Path(os.environ.get("UI_MANAGER_CONFIG_ROOT", "/config"))
@@ -58,27 +59,7 @@ def safe_path(path):
 
 def snapshot(path):
     """Hash every file, including cache files; never follow links."""
-    safe_path(path)
-    if not path.exists():
-        return None
-    entries = [path] if path.is_file() else [path, *sorted(path.rglob("*"))]
-    manifest = []
-    for entry in entries:
-        safe_path(entry)
-        mode = entry.lstat().st_mode
-        name = entry.relative_to(path).as_posix()
-        if stat.S_ISDIR(mode):
-            manifest.append((name, "dir", 0, ""))
-        elif stat.S_ISREG(mode):
-            if entry.stat().st_nlink != 1:
-                raise ValueError(f"Enlace duro no permitido: {entry}")
-            digest = calculate_file_sha256(entry)
-            if not digest:
-                raise ValueError(f"No se pudo leer {entry}")
-            manifest.append((name, "file", entry.stat().st_size, digest))
-        else:
-            raise ValueError(f"Archivo especial: {entry}")
-    return manifest
+    return durable.snapshot(safe_path(path))
 
 
 def fingerprint(data):
@@ -144,7 +125,9 @@ def validated_backup(item, name):
     meta = safe_path(path.with_suffix(".json"))
     if meta.exists():
         snapshot(meta)
-        backups.read_json(meta)  # malformed metadata is not a legacy backup
+        metadata = backups.read_json(meta)  # malformed metadata is not a legacy backup
+        if "full_snapshot_sha256" in metadata and metadata["full_snapshot_sha256"] != fingerprint(snapshot(path)):
+            raise ValueError("La huella completa del respaldo no coincide")
     manifest = backups.read_json(path / "manifest.json")
     if manifest.get("domain") != item["integration_id"]:
         raise ValueError("El dominio del respaldo no corresponde")
@@ -213,42 +196,11 @@ def reference_review(item):
             "alcance": "Búsqueda textual limitada; includes, otras rutas y referencias indirectas o dinámicas no comprobadas."}
 
 
-def remove_resource(item, planned):
-    """Only remove an unambiguous UI Manager resource using Core's WebSocket API."""
-    matches = planned.get("recursos encontrados", [])
-    if len(matches) != 1 or not matches[0].get("id"):
-        return "Recursos conservados: no hay un recurso único verificable."
-    try:
-        import register_resource as resources
-        import websocket
-        conn = websocket.create_connection(resources.WEBSOCKET_URL, timeout=5, suppress_origin=True)
-        try:
-            if resources.receive_json(conn).get("type") != "auth_required":
-                raise ValueError("Autenticación no disponible")
-            conn.send(json.dumps({"type": "auth", "access_token": os.environ["SUPERVISOR_TOKEN"]}))
-            if resources.receive_json(conn).get("type") != "auth_ok":
-                raise ValueError("Autenticación rechazada")
-            current = resources.matching_resources(resources.list_resources(conn, 1), item["resource_url"])
-            if current != matches:
-                raise ValueError("Los recursos cambiaron desde la revisión")
-            conn.send(json.dumps({"id": 2, "type": "lovelace/resources/delete", "resource_id": matches[0]["id"]}))
-            if not resources.wait_for_response(conn, 2).get("success"):
-                raise ValueError("Core no aceptó la eliminación")
-            if resources.matching_resources(resources.list_resources(conn, 3), item["resource_url"]):
-                raise ValueError("No se pudo verificar la eliminación")
-            return f"Recurso retirado mediante Core: {matches[0]['url']}"
-        finally:
-            conn.close()
-    except Exception as error:
-        return f"No se pudo confirmar el retiro del recurso: {error}. Compruébalo en la interfaz de Core."
-
-
 def review(action, key, source, backup=""):
     item = component(key)
     path = safe_path(known_paths(item)[source])
     observed = snapshot(path)
-    if observed is not None:
-        inspect(item, source)
+    detected = inspect(item, source) if observed is not None else None
     plan = {"acción": action, "id": key, "nombre": item["name"], "copia": source,
             "ruta": str(path), "estado": fingerprint(observed), "archivos actuales": observed,
             "catálogo": fingerprint(item), "preferencias": preferences.effective()}
@@ -281,130 +233,48 @@ def review(action, key, source, backup=""):
         if source == "hacs":
             raise ValueError("El catálogo instala en la ruta UI Manager o compartida")
         plan["efectos"] = f"Instala/verifica {item['version']} desde {item['url']} con SHA-256 aprobado. Puede reemplazar una copia existente."
+        plan["instalación actual coincide"] = bool(detected and detected["comparación"] == "coincide" and
+                                                   (item["type"] == "frontend" or detected["versión detectada"] == item["version"]))
+        if item["type"] == "frontend":
+            plan["recursos"] = resource_review(item, source)
         if item["type"] == "integration":
             plan["efectos"] += " La carpeta puede ser compartida con HACS. Reinicia Core si cambia."
+            if not plan["instalación actual coincide"]:
+                plan["retención revisada"] = retention_candidates(item, plan["preferencias"], observed is not None)
     else:
         raise ValueError("Acción desconocida")
+    marker = transaction.marker_path(item, plan)
+    if marker:
+        plan["marcador anterior"] = snapshot(marker)
+        content = durable.read_file(marker, 4096) if plan["marcador anterior"] is not None else None
+        if content is not None and (len(plan["marcador anterior"]) != 1 or plan["marcador anterior"][0][3] != hashlib.sha256(content).hexdigest()):
+            raise ValueError("El marcador cambió durante la revisión")
+        plan["contenido marcador"] = content.hex() if content is not None else None
     return plan
 
 
-def copy_verified(source, target, expected):
-    safe_path(source)
-    safe_path(target)
-    if target.exists():
-        raise ValueError(f"Destino ya existe: {target}")
-    check_space(target, expected)
-    if source.is_dir():
-        shutil.copytree(source, target, symlinks=True)
-    else:
-        shutil.copy2(source, target, follow_symlinks=False)
-    if snapshot(target) != expected or snapshot(source) != expected:
-        raise ValueError(f"No se pudo verificar la copia: {target}")
-
-
-def integration_backup(item, path, expected, reason):
+def retention_candidates(item, selected_preferences, new_backup):
     root = backup_root(item)
-    root.mkdir(parents=True, exist_ok=True)
-    target = root / backups.next_backup_name(root)
-    manifest = backups.read_json(path / "manifest.json")
-    if manifest.get("domain") != item["integration_id"] or not manifest.get("version"):
-        raise ValueError("Manifest sin dominio o versión válida; no se retirarán archivos")
-    staging = root / (".ui-manager-backup-" + uuid.uuid4().hex)
-    copy_verified(path, staging, expected)
-    checksum = calculate_tree_sha256(staging)
-    metadata = {"schema_version": 2, "created_at": datetime.now(timezone.utc).isoformat(),
-                "component_id": item["id"], "component_name": item["name"],
-                "integration_id": item["integration_id"], "reason": reason,
-                "health": "GOOD" if checksum == item["sha256"] else "UNKNOWN",
-                "version": manifest["version"], "sha256": checksum, "expected_sha256": item["sha256"]}
-    # Publish metadata first. An interrupted copy is never a selectable legacy backup.
-    safe_path(target.with_suffix(".json")).write_text(json.dumps(metadata), encoding="utf-8")
-    staging.rename(target)
-    validated_backup(item, target.name)
-    return target
-
-
-def remove(plan, item, path):
-    expected = plan["archivos actuales"]
-    if item["type"] == "integration":
-        backup = integration_backup(item, path, expected, "pre_uninstall")
-    else:
-        root = safe_path(ROOT / "ui-manager/card-backups" / item["id"] / uuid.uuid4().hex)
-        root.mkdir(parents=True)
-        backup = root / path.name
-        copy_verified(path, backup, expected)
-        safe_path(root / "resource-review.json").write_text(json.dumps(plan["recursos"], ensure_ascii=False), encoding="utf-8")
-    if snapshot(path) != expected:
-        raise ValueError(f"La copia cambió; respaldo conservado en {backup}")
-    # Rename first. The original remains recoverable in the verified backup.
-    quarantine = safe_path(path.with_name(path.name + ".ui-manager-removed-" + uuid.uuid4().hex))
-    path.rename(quarantine)
-    try:
-        if quarantine.is_dir():
-            shutil.rmtree(quarantine)
-        else:
-            quarantine.unlink()
-    except OSError as error:
-        return f"Copia retirada de {path}; limpieza incompleta en {quarantine}: {error}. Respaldo: {backup}. {plan['efectos y pasos pendientes']}"
-    resource_result = ""
-    if item["type"] == "frontend" and plan["copia"] == "ui_manager":
-        resource_result = remove_resource(item, plan["recursos"])
-    return (f"Retirado: {path}\nRespaldo verificado: {backup}\n{resource_result}\n"
-            f"Revisión de recursos: {json.dumps(plan['recursos'], ensure_ascii=False)}\n"
-            f"Referencias: {json.dumps(plan['referencias'], ensure_ascii=False)}\n"
-            f"{plan['efectos y pasos pendientes']}\n{plan['mantenimiento']}.")
-
-
-def restore(plan, item, path):
-    info = validated_backup(item, plan["respaldo"])
-    expected = plan["archivos del respaldo"]
-    current = plan["archivos actuales"]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    safety = integration_backup(item, path, current, "pre_restore") if current is not None else None
-    staging = safe_path(path.with_name(path.name + ".ui-manager-stage-" + uuid.uuid4().hex))
-    old = safe_path(path.with_name(path.name + ".ui-manager-previous-" + uuid.uuid4().hex))
-    copy_verified(info.path, staging, expected)
-    if snapshot(path) != current:
-        raise ValueError(f"Destino cambió; staging conservado en {staging}")
-    if current is not None:
-        path.rename(old)
-    try:
-        staging.rename(path)
-    except OSError:
-        if old.exists() and not path.exists():
-            old.rename(path)
-        raise
-    if snapshot(path) != expected:
-        raise ValueError(f"Error de verificación final; respaldo previo {safety}, anterior {old}")
-    if old.exists():
+    candidates = []
+    verified = []
+    for path in backups.list_backup_directories(root):
         try:
-            shutil.rmtree(old)
-        except OSError:
-            return f"Restaurado {path}; copia anterior aún en {old}. Respaldo {safety}. Reinicia Core."
-    return f"Restaurado {path} · versión {info.version}. Respaldo previo: {safety or 'no había copia'}. Reinicia Core. Solo archivos."
-
-
-def safety_for_manager(item):
-    # Existing manager can prune backups and write shared reports. Reject links
-    # before invoking it, including stale staging directories.
-    for name in ("reports", "diagnostics", "state", "backups"):
-        directory = safe_path(ROOT / "ui-manager" / name)
-        if directory.exists():
-            for entry in directory.rglob("*"):
-                safe_path(entry)
-                if entry.is_file() and entry.stat().st_nlink != 1:
-                    raise ValueError(f"Enlace duro: {entry}")
-    path = known_paths(item)["compartida" if item["type"] == "integration" else "ui_manager"]
-    for base in (ROOT / "www", ROOT / "custom_components", ROOT / "ui-manager"):
-        safe_path(base)
-    if item["type"] == "frontend":
-        snapshot(path.parent)
-    else:
-        for suffix in (".ui_manager_new", ".ui_manager_previous"):
-            stale = safe_path(path.with_name(path.name + suffix))
-            if stale.exists():
-                raise ValueError(f"Carpeta temporal previa: {stale}. Revísala manualmente.")
-        check_space(path.parent, snapshot(path))
+            info = validated_backup(item, path.name)
+            verified.append((path, info))
+        except (ValueError, OSError, backups.BackupError):
+            continue
+    keep = set()
+    newest_good = next((p.name for p, info in verified if info.health == "GOOD"), None)
+    if newest_good:
+        keep.add(newest_good)
+    limit = selected_preferences["max_integration_backups"] - int(new_backup)
+    for path, _ in verified:
+        if len(keep) < limit:
+            keep.add(path.name)
+    for path, _ in verified:
+        if path.name not in keep:
+            candidates.append({"nombre": path.name, "archivos": snapshot(path), "metadatos": snapshot(path.with_suffix(".json"))})
+    return candidates
 
 
 def run_script(name, args, options):
@@ -417,48 +287,8 @@ def run_script(name, args, options):
         return result.returncode, result.stdout + result.stderr
 
 
-def install(item, selected_preferences=None):
-    safety_for_manager(item)
-    options = {c["option"]: c["id"] == item["id"] for c in catalog()}
-    options.update(selected_preferences if selected_preferences is not None else preferences.effective())
-    code, result = run_script("preflight.py", [CATALOG, "--mode", "MANTENIMIENTO"], options)
-    if code:
-        return "Diagnóstico bloqueó la instalación.\n" + result
-    with tempfile.TemporaryDirectory() as tmp:
-        results, state = Path(tmp) / "results.tsv", Path(tmp) / "state.json"
-        code, output = run_script("component_manager.py", [CATALOG, results, state], options)
-        if state.exists() and results.exists():
-            data = json.loads(state.read_text())
-            _, details = run_script("create_report.py", [str(data.get("integration_changed", False)).lower(), results, CATALOG, state], options)
-            output += details
-        return f"Resultado mantenimiento (código {code}).\n{result}\n{output}\nReinicia Core si cambió una integración."
-
-
 def execute(plan):
-    current = review(plan["acción"], plan["id"], plan["copia"], plan.get("respaldo", ""))
-    if current != plan:
-        raise ValueError("El estado cambió desde la revisión. Vuelve a revisar.")
-    item = component(plan["id"])
-    path = known_paths(item)[plan["copia"]]
-    action = plan["acción"]
-    reports = safe_path(ROOT / "ui-manager/operation-reports")
-    reports.mkdir(parents=True, exist_ok=True)
-    check_space(reports, None, 1024 * 1024)
-    try:
-        if action == "remove":
-            message = remove(plan, item, path)
-        elif action == "restore":
-            message = restore(plan, item, path)
-        else:
-            message = install(item, plan["preferencias"])
-    except Exception as error:
-        message = f"Operación incompleta: {error}\nDestino: {path}\nExiste en este momento: {path.exists()}\nRevisa respaldos y carpetas temporales antes de repetir."
-        try:
-            report(message)
-        except OSError:
-            pass
-        raise
-    return report(message)
+    return transaction.execute(plan)
 
 
 def inventory_report(key, source):

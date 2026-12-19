@@ -1,0 +1,44 @@
+name: Validate UI Manager alpha locally in CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [alpha/ui-manager-1.4.1]
+
+permissions:
+  contents: read
+
+jobs:
+  test-image:
+    if: github.ref == 'refs/heads/alpha/ui-manager-1.4.1'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build disposable experimental image
+        run: |
+          docker build --build-arg BUILD_ARCH=${{ matrix.arch }} \
+            --build-arg BUILD_REVISION="$GITHUB_SHA" \
+            --build-arg BUILD_DATE="$(date -u +%FT%TZ)" \
+            --build-arg BUILD_IMAGE=local/ui-manager-alpha:1.4.1-alpha.1 \
+            -t local/ui-manager-alpha:1.4.1-alpha.1 ui_manager
+      - name: Test in the architecture image
+        run: |
+          docker run --rm --entrypoint python3 -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$PWD:/source:ro" -w /source local/ui-manager-alpha:1.4.1-alpha.1 \
+            -m unittest discover -s tests -v
+          docker run --rm --entrypoint python3 local/ui-manager-alpha:1.4.1-alpha.1 \
+            /component_manager.py --validate-only /components.json
+          docker run --rm --entrypoint python3 local/ui-manager-alpha:1.4.1-alpha.1 \
+            -c 'import operations, transaction, durable, preferences, web; assert len(operations.catalog()) == 6; assert not web.PENDING'
+          docker run --rm --entrypoint python3 -v "$PWD/ui_manager:/source:ro" local/ui-manager-alpha:1.4.1-alpha.1 \
+            -c 'from pathlib import Path; import hashlib; files=[p for p in Path("/source").glob("*.py")]; assert all(hashlib.sha256(p.read_bytes()).digest() == hashlib.sha256((Path("/") / p.name).read_bytes()).digest() for p in files)'
+      - name: Record local image metadata
+        run: docker image inspect local/ui-manager-alpha:1.4.1-alpha.1 --format '{{.Id}} {{.Architecture}} {{json .Config.Labels}}'

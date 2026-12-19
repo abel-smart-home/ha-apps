@@ -77,10 +77,11 @@ class OperationsTests(unittest.TestCase):
 
     def test_backup_failure_does_not_remove(self):
         plan = ops.review("remove", self.item["id"], "compartida")
-        with patch.object(ops, "copy_verified", side_effect=OSError("disk full")):
+        with patch.object(ops.durable, "copy_verified", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
                 ops.execute(plan)
         self.assertTrue(self.path.exists())
+        self.assertTrue(ops.transaction.status())
 
     def test_wrong_domain_backup_rejected(self):
         bad = ops.backup_root(self.item) / "20000101-000000"
@@ -144,8 +145,9 @@ class OperationsTests(unittest.TestCase):
         old_options.update({"restore_backup_enabled": True, "local_inventory_enabled": True,
                             "minimum_free_space_mb": 450, "max_integration_backups": 12})
         with patch.object(ops.preferences, "effective", return_value=ops.preferences.validated(old_options)), patch.object(ops, "run_script", return_value=(1, "preflight failed")) as run:
-            result = ops.install(self.item)
-        self.assertIn("bloqueó", result)
+            plan = ops.review("install", self.item["id"], "compartida")
+            with self.assertRaisesRegex(ValueError, "bloqueó"):
+                ops.execute(plan)
         options = run.call_args.args[2]
         for item in ops.catalog():
             self.assertEqual(options[item["option"]], item["id"] == self.item["id"])

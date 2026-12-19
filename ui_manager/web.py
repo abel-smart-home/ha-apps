@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import operations as ops
 import preferences
+import transaction
 
 CSRF = secrets.token_urlsafe(32)
 PENDING = {}
@@ -48,6 +49,11 @@ def home():
     if MIGRATION and MIGRATION[0] == "pendiente":
         parts.append("<section><h2>Preferencias pendientes de revisión</h2><p>" + escape(MIGRATION[1]) +
                      " Revisa las dos opciones en Configuración de la aplicación y vuelve a iniciar.</p></section>")
+    pending = transaction.status()
+    if pending:
+        parts.append("<section><h2>Operación pendiente</h2>" + details(pending) +
+                     "<p>Los cambios seguirán bloqueados hasta resolver el expediente.</p>" +
+                     form({"action": "recovery"}, "Revisar recuperación") + "</section>")
     for item in ops.catalog():
         key = item["id"]
         parts.append(f"<section><h2>{escape(item['name'])} · {escape(item['type'])}</h2>")
@@ -57,10 +63,11 @@ def home():
                 parts.append(f"<h3>{escape(source)}</h3>" + details(data))
                 if data["instalado"]:
                     parts.append(form({"action": "inventory", "key": key, "source": source}, "Inventario SHA-256"))
-                    parts.append(form({"action": "remove", "key": key, "source": source}, "Revisar eliminación"))
-                if source != "hacs":
+                    if not pending:
+                        parts.append(form({"action": "remove", "key": key, "source": source}, "Revisar eliminación"))
+                if source != "hacs" and not pending:
                     parts.append(form({"action": "install", "key": key, "source": source}, "Revisar instalación / actualización"))
-                if item["type"] == "integration":
+                if item["type"] == "integration" and not pending:
                     choices = list(ops.available_backups(item))
                     if choices:
                         options = "".join(f'<option value="{escape(name)}">{escape(label)}</option>' for name, label in choices)
@@ -73,7 +80,8 @@ def home():
             except Exception as error:
                 parts.append(f"<p>{escape(path)}: {escape(error)}</p>")
         parts.append("</section>")
-    parts.append("<section><h2>Diagnóstico</h2>" + form({"action": "diagnostic"}, "Ejecutar diagnóstico") + "</section>")
+    if not pending:
+        parts.append("<section><h2>Diagnóstico</h2>" + form({"action": "diagnostic"}, "Ejecutar diagnóstico") + "</section>")
     parts.append(f'''<section><h2>Inventario manual (casos excepcionales)</h2>
 <form method="post" action="./"><input type="hidden" name="csrf" value="{CSRF}"><input type="hidden" name="action" value="manual">
 <label>Tipo <select name="kind"><option value="frontend">Tarjeta</option><option value="integration">Integración</option></select></label>
@@ -98,7 +106,10 @@ def confirm(token):
     pending = PENDING.pop(token, None)
     if pending is None or pending[0] < time.monotonic():
         raise ValueError("Confirmación caducada o ya utilizada. Vuelve a revisar.")
-    return ops.execute(pending[1])
+    plan = pending[1]
+    if "recuperación" in plan:
+        return transaction.recover(plan["recuperación"], plan["elección"])
+    return ops.execute(plan)
 
 
 def cancel(token):
@@ -114,9 +125,29 @@ def handle(fields):
         return page("<h2>Resultado</h2><pre>" + escape(confirm(fields["token"])) + "</pre>")
     if action == "cancel":
         return cancel(fields["token"])
+    if action == "recovery":
+        try:
+            plan = transaction.recovery_review()
+        except (ValueError, OSError, RuntimeError) as error:
+            return page("<h2>Recuperación pendiente</h2><p>" + escape(error) +
+                        "</p><p>Conserva los datos y consulta el procedimiento de resolución manual.</p>")
+        labels = {"rollback": "Restaurar estado anterior", "complete": "Completar operación original"}
+        return page("<h2>Revisión de recuperación</h2><pre>" + escape(json.dumps(plan, ensure_ascii=False, indent=2)) + "</pre>" +
+                    "".join(form({"action": "recovery-review", "choice": choice}, labels[choice]) for choice in plan["opciones"]))
+    if action == "recovery-review":
+        plan = transaction.recovery_review()
+        choice = fields["choice"]
+        if choice not in plan["opciones"]:
+            raise ValueError("La alternativa de recuperación ya no está disponible")
+        token = create_pending({"recuperación": plan, "elección": choice})
+        label = "Restaurar estado anterior" if choice == "rollback" else "Completar operación original"
+        return page("<h2>Confirmar recuperación</h2><p>" + label + "</p><pre>" + escape(json.dumps(plan, ensure_ascii=False, indent=2)) + "</pre>" +
+                    form({"action": "confirm", "token": token}, "Confirmar recuperación") +
+                    form({"action": "cancel", "token": token}, "Cancelar", link=True), return_token=token)
     if action == "inventory":
         message = ops.inventory_report(fields["key"], fields["source"])
     elif action == "diagnostic":
+        transaction.require_idle()
         for directory in (ops.ROOT / "www", ops.ROOT / "custom_components", ops.ROOT / "ui-manager"):
             ops.safe_path(directory)
         for name in ("diagnostics", "state", "reports"):
@@ -138,6 +169,7 @@ def handle(fields):
             raise ValueError("Tipo desconocido")
         message = ops.report("INVENTARIO MANUAL SOLO LECTURA\n" + str(path) + "\n" + json.dumps(result, ensure_ascii=False, indent=2))
     elif action in {"remove", "restore", "install"}:
+        transaction.require_idle()
         plan = ops.review(action, fields["key"], fields["source"], fields.get("backup", ""))
         token = create_pending(plan)
         return page("<h2>Revisión previa</h2><p>Comprueba las rutas, archivos y consecuencias antes de confirmar. La revisión caduca en 10 minutos.</p>"
@@ -193,5 +225,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     MIGRATION = preferences.migrate()
     print(f"[preferencias] {MIGRATION[0]}: {MIGRATION[1]}", flush=True)
+    if transaction.status():
+        print("[recuperación] Operación pendiente; se requiere revisión explícita.", flush=True)
     print("Smart Home UI Manager iniciado. Esperando una acción explícita en la interfaz Ingress.", flush=True)
     HTTPServer(("0.0.0.0", 8099), Handler).serve_forever()

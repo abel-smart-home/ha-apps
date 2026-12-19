@@ -94,151 +94,80 @@ def matching_resources(
     return matches
 
 
-def main() -> int:
-    if len(sys.argv) != 4:
-        return fail(
-            "Uso: register_resource.py URL URL_BASE TIPO"
-        )
+def normalized(resources):
+    return sorted(({"id": str(r.get("id", "")), "url": str(r.get("url", "")),
+                    "type": str(r.get("type", r.get("res_type", "")))} for r in resources),
+                  key=lambda r: (r["id"], r["url"], r["type"]))
 
-    desired_url = sys.argv[1]
-    base_url = sys.argv[2]
-    desired_type = sys.argv[3]
 
-    supervisor_token = os.environ.get("SUPERVISOR_TOKEN")
-
-    if not supervisor_token:
-        return fail("No está disponible SUPERVISOR_TOKEN")
-
-    connection: websocket.WebSocket | None = None
+def connect():
+    token = os.environ.get("SUPERVISOR_TOKEN")
+    if not token:
+        raise RuntimeError("Token de Supervisor no disponible")
+    connection = websocket.create_connection(WEBSOCKET_URL, timeout=10, suppress_origin=True)
     try:
-        connection = websocket.create_connection(
-            WEBSOCKET_URL,
-            timeout=15,
-            suppress_origin=True,
-        )
+        if receive_json(connection).get("type") != "auth_required":
+            raise RuntimeError("Autenticación no disponible")
+        connection.send(json.dumps({"type": "auth", "access_token": token}))
+        if receive_json(connection).get("type") != "auth_ok":
+            raise RuntimeError("Core rechazó la autenticación")
+        return connection
+    except Exception:
+        connection.close()
+        raise
 
-        authentication_required = receive_json(connection)
 
-        if authentication_required.get("type") != "auth_required":
-            return fail(
-                "Home Assistant no inició el proceso de autenticación"
-            )
-        connection.send(
-            json.dumps(
-                {
-                    "type": "auth",
-                    "access_token": supervisor_token,
-                }
-            )
-        )
-
-        authentication_result = receive_json(connection)
-
-        if authentication_result.get("type") != "auth_ok":
-            return fail("Home Assistant rechazó la autenticación")
-        request_id = 1
-        resources = list_resources(connection, request_id)
-        matches = matching_resources(resources, base_url)
-
-        if len(matches) > 1:
-            return fail(
-                "Existen varios recursos con la misma ruta. "
-                "No se realizó ningún cambio."
-            )
-
-        if matches:
-            existing_resource = matches[0]
-            existing_url = str(existing_resource.get("url", ""))
-            existing_type = str(
-                existing_resource.get(
-                    "type",
-                    existing_resource.get("res_type", ""),
-                )
-            )
-
-            if (
-                existing_url == desired_url
-                and existing_type == desired_type
-            ):
-                log(f"El recurso ya está registrado: {desired_url}")
-                return 0
-            resource_id = existing_resource.get("id")
-
-            if not resource_id:
-                return fail(
-                    "El recurso existente no tiene un identificador"
-                )
-
-            request_id += 1
-
-            request = {
-                "id": request_id,
-                "type": "lovelace/resources/update",
-                "resource_id": resource_id,
-                "url": desired_url,
-                "res_type": desired_type,
-            }
-            action = "actualizado"
-
-        else:
-            request_id += 1
-
-            request = {
-                "id": request_id,
-                "type": "lovelace/resources/create",
-                "url": desired_url,
-                "res_type": desired_type,
-            }
-
-            action = "creado"
-
-        connection.send(json.dumps(request))
-        result = wait_for_response(connection, request_id)
-
-        if not result.get("success"):
-            error = result.get("error", {})
-            return fail(
-                error.get(
-                    "message",
-                    f"No se pudo guardar el recurso",
-                )
-            )
-
-        # Verificar que el recurso quedó registrado.
-        request_id += 1
-        updated_resources = list_resources(connection, request_id)
-        verified = any(
-            str(resource.get("url", "")) == desired_url
-            and str(
-                resource.get(
-                    "type",
-                    resource.get("res_type", ""),
-                )
-            )
-            == desired_type
-            for resource in updated_resources
-        )
-
-        if not verified:
-            return fail(
-                "Home Assistant aceptó el cambio, "
-                "pero no pudo verificarse"
-            )
-        log(f"Recurso {action} correctamente: {desired_url}")
-        return 0
-
-    except (
-        OSError,
-        RuntimeError,
-        ValueError,
-        json.JSONDecodeError,
-        websocket.WebSocketException,
-    ) as error:
-        return fail(str(error))
-
+def current(base_url):
+    connection = connect()
+    try:
+        return normalized(matching_resources(list_resources(connection, 1), base_url))
     finally:
-        if connection is not None:
-            connection.close()
+        connection.close()
+
+
+def corresponds(observed, desired):
+    if len(observed) != len(desired):
+        return False
+    if not desired:
+        return True
+    if len(desired) != 1:
+        return observed == desired
+    actual, target = observed[0], desired[0]
+    return (actual["url"] == target["url"] and actual["type"] == target["type"]
+            and bool(actual["id"]) and (not target.get("id") or actual["id"] == target["id"]))
+
+
+def change_verified(base_url, expected, desired):
+    """A single approved effect; query again even on lost response."""
+    connection = connect()
+    try:
+        observed = normalized(matching_resources(list_resources(connection, 1), base_url))
+        if corresponds(observed, desired):
+            return observed
+        if observed != expected or len(observed) > 1 or len(desired) > 1 or (observed and not observed[0]["id"]):
+            raise ValueError("Conflicto en recursos de Lovelace")
+        if not desired:
+            request = {"id": 2, "type": "lovelace/resources/delete", "resource_id": observed[0]["id"]}
+        else:
+            request = {"id": 2, "type": "lovelace/resources/update" if observed else "lovelace/resources/create",
+                       "url": desired[0]["url"], "res_type": desired[0]["type"]}
+            if observed:
+                request["resource_id"] = observed[0]["id"]
+        try:
+            connection.send(json.dumps(request))
+            wait_for_response(connection, 2)
+        except (OSError, ValueError, RuntimeError, websocket.WebSocketException):
+            pass  # The effect may have been accepted before the connection failed.
+    finally:
+        connection.close()
+    observed = current(base_url)
+    if not corresponds(observed, desired):
+        raise ValueError("Resultado del recurso no confirmado; consulta antes de repetir")
+    return observed
+
+
+def main() -> int:
+    return fail("Los cambios de recursos requieren una operación confirmada en Ingress.")
 
 
 if __name__ == "__main__":

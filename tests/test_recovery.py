@@ -1,0 +1,465 @@
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+import signal
+from pathlib import Path
+from unittest.mock import patch
+from contextlib import ExitStack
+
+APP = Path(__file__).resolve().parents[1] / "ui_manager"
+sys.path.insert(0, str(APP))
+import component_manager as manager
+import operations as ops
+import preferences
+import transaction as tx
+import durable as fs
+import register_resource as resources
+import web
+
+
+def interrupt_move(source, target, match):
+    real = fs.rename_exclusive
+    def effect(a, b):
+        real(a, b)
+        if match(a, b):
+            raise OSError("injected interruption after rename")
+    return patch.object(fs, "rename_exclusive", side_effect=effect)
+
+
+class RecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name).resolve()
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.stack.enter_context(patch.object(ops, "ROOT", self.root))
+        self.stack.enter_context(patch.object(preferences, "effective", return_value=dict(preferences.DEFAULTS)))
+        self.stack.enter_context(patch.object(ops, "run_script", return_value=(0, "diagnostic OK")))
+        self.stack.enter_context(patch("compatibility_utils.fetch_home_assistant_version", return_value="2026.12.2"))
+        self.item = ops.component("smart_entity_timer")
+        self.path = ops.known_paths(self.item)["compartida"]
+        self.path.mkdir(parents=True)
+        self.put_tree(self.path, "9.1", "old")
+        self.other = self.root / "custom_components/other"
+        self.other.mkdir()
+        (self.other / "unrelated").write_text("preserve", encoding="utf-8")
+        self.original = ops.snapshot(self.path)
+        self.current_resources = []
+        self.stack.enter_context(patch.object(ops, "resource_review", side_effect=lambda *_: {"recursos encontrados": list(self.current_resources)}))
+        self.stack.enter_context(patch.object(resources, "current", side_effect=lambda *_: list(self.current_resources)))
+
+        def resource_change(base, expected, desired):
+            self.assertEqual(expected, self.current_resources)
+            self.current_resources[:] = [{**entry, "id": entry["id"] or "fixture-resource"} for entry in desired]
+            return list(self.current_resources)
+        self.stack.enter_context(patch.object(resources, "change_verified", side_effect=resource_change))
+
+    def put_tree(self, path, version, data):
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "manifest.json").write_text(json.dumps({"domain": "smart_entity_timer", "version": version}), encoding="utf-8")
+        (path / "data.py").write_text(data, encoding="utf-8")
+        (path / "keep").write_text("exact", encoding="utf-8")
+
+    def old_backup(self):
+        path = ops.backup_root(self.item) / "20000101-000000"
+        self.put_tree(path, "8.0", "older")
+        return path
+
+    def verify_other(self):
+        self.assertEqual((self.other / "unrelated").read_text(encoding="utf-8"), "preserve")
+
+    def perform_remove_cut(self):
+        with interrupt_move(None, None, lambda a, b: a == self.path):
+            with self.assertRaises(OSError):
+                ops.execute(ops.review("remove", self.item["id"], "compartida"))
+        self.assertFalse(self.path.exists())
+        self.assertTrue(tx.status())
+        self.assertTrue(tx.backup_valid(tx.read()))
+
+    def recover(self, choice):
+        review = tx.recovery_review()
+        self.assertIn(choice, review["opciones"])
+        result = tx.recover(review, choice)
+        self.assertFalse(tx.status())
+        self.verify_other()
+        return result
+
+    def integration_download(self):
+        items = ops.catalog()
+        item = next(x for x in items if x["id"] == self.item["id"])
+        tree = self.root / "test-fixture"
+        self.put_tree(tree, item["version"], "approved")
+        item["sha256"] = ops.calculate_tree_sha256(tree)
+        def download(url, target):
+            self.assertEqual(url, item["url"])
+            with zipfile.ZipFile(target, "w") as archive:
+                for p in tree.iterdir():
+                    archive.write(p, p.name)
+            return True
+        self.stack.enter_context(patch.object(ops, "catalog", return_value=items))
+        self.stack.enter_context(patch.object(manager, "download", side_effect=download))
+        return item
+
+    def test_R01_download_failure_clean_install(self):
+        self.path.rename(self.path.with_name("saved-test-fixture"))
+        with patch.object(manager, "download", return_value=False):
+            with self.assertRaisesRegex(ValueError, "descarga"):
+                ops.execute(ops.review("install", self.item["id"], "compartida"))
+        self.assertFalse(self.path.exists())
+        self.recover("rollback")
+        self.assertFalse(self.path.exists())
+
+    def test_R02_R14_partial_backup_and_ENOSPC(self):
+        original_copy = fs.copy_verified
+        def partial(source, target, expected):
+            if "backup" in target.name:
+                target.mkdir(parents=True)
+                (target / "partial").write_bytes(b"partial")
+                raise OSError("ENOSPC")
+            original_copy(source, target, expected)
+        with patch.object(fs, "copy_verified", side_effect=partial):
+            with self.assertRaises(OSError):
+                ops.execute(ops.review("remove", self.item["id"], "compartida"))
+        self.assertEqual(ops.snapshot(self.path), self.original)
+        self.assertEqual(list(ops.available_backups(self.item)), [])
+        self.recover("rollback")
+        self.assertEqual(ops.snapshot(self.path), self.original)
+
+    def test_R03_metadata_published_before_tree(self):
+        real = fs.write_atomic
+        def interrupted(path, data, **kw):
+            real(path, data, **kw)
+            if path.parent.name == self.item["integration_id"] and path.suffix == ".json":
+                raise OSError("metadata published; interrupted")
+        with patch.object(fs, "write_atomic", side_effect=interrupted):
+            with self.assertRaises(OSError):
+                ops.execute(ops.review("remove", self.item["id"], "compartida"))
+        self.assertEqual(ops.snapshot(self.path), self.original)
+        self.assertEqual(list(ops.available_backups(self.item)), [])
+        self.recover("rollback")
+
+    def test_R04_update_complete_after_first_rename(self):
+        item = self.integration_download()
+        with interrupt_move(None, None, lambda a, b: a == self.path):
+            with self.assertRaises(OSError):
+                ops.execute(ops.review("install", item["id"], "compartida"))
+        self.assertFalse(self.path.exists())
+        self.recover("complete")
+        self.assertEqual(ops.calculate_tree_sha256(self.path), item["sha256"])
+
+    def test_R05_remove_complete_with_confirmed_backup(self):
+        self.perform_remove_cut()
+        result = self.recover("complete")
+        self.assertIn("Retirado", result)
+        self.assertFalse(self.path.exists())
+
+    def test_R05_R21_remove_rollback(self):
+        self.perform_remove_cut()
+        self.recover("rollback")
+        self.assertEqual(ops.snapshot(self.path), self.original)
+
+    def test_R06_restore_complete_after_first_rename(self):
+        old = self.old_backup()
+        expected = ops.snapshot(old)
+        with interrupt_move(None, None, lambda a, b: a == self.path):
+            with self.assertRaises(OSError):
+                ops.execute(ops.review("restore", self.item["id"], "compartida", old.name))
+        self.recover("complete")
+        self.assertEqual(ops.snapshot(self.path), expected)
+
+    def test_R06_restore_rollback_after_activation(self):
+        old = self.old_backup()
+        with interrupt_move(None, None, lambda a, b: b == self.path):
+            with self.assertRaises(OSError):
+                ops.execute(ops.review("restore", self.item["id"], "compartida", old.name))
+        self.recover("rollback")
+        self.assertEqual(ops.snapshot(self.path), self.original)
+
+    def test_R07_card_marker_interrupted(self):
+        items = ops.catalog()
+        card = next(c for c in items if c["id"] == "mushroom")
+        path = ops.known_paths(card)["ui_manager"]
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"old")
+        marker = path.parent / "version"
+        marker.write_bytes(b"0.0\n")
+        card["sha256"] = hashlib.sha256(b"new").hexdigest()
+        def download(_, target):
+            target.write_bytes(b"new")
+            return True
+        with patch.object(ops, "catalog", return_value=items), patch.object(manager, "download", side_effect=download), \
+                interrupt_move(None, None, lambda a, b: b == path):
+            with self.assertRaises(OSError):
+                ops.execute(ops.review("install", "mushroom", "ui_manager"))
+            self.assertEqual(path.read_bytes(), b"new")
+            self.assertEqual(marker.read_bytes(), b"0.0\n")
+        with patch.object(ops, "catalog", return_value=items):
+            self.recover("rollback")
+        self.assertEqual(path.read_bytes(), b"old")
+        self.assertEqual(marker.read_bytes(), b"0.0\n")
+
+    def test_R08_marker_failure_and_resume(self):
+        item = self.integration_download()
+        marker = self.root / "ui-manager/state/smart_entity_timer.version"
+        marker.parent.mkdir(parents=True)
+        marker.write_text("old")
+        with interrupt_move(None, None, lambda a, b: a == marker):
+            with self.assertRaises(OSError):
+                ops.execute(ops.review("install", item["id"], "compartida"))
+        self.recover("complete")
+        self.assertEqual(marker.read_text().strip(), item["version"])
+        self.assertEqual(ops.calculate_tree_sha256(self.path), item["sha256"])
+
+    def test_R10_partial_cleanup(self):
+        real = fs.remove_verified
+        def partial(path, *args, **kw):
+            if ".ui-manager-previous-" in path.name:
+                (path / "keep").unlink()
+                raise OSError("interrupted cleaning")
+            real(path, *args, **kw)
+        with patch.object(fs, "remove_verified", side_effect=partial):
+            with self.assertRaises(OSError):
+                ops.execute(ops.review("remove", self.item["id"], "compartida"))
+        self.assertTrue(tx.backup_valid(tx.read()))
+        self.recover("complete")
+
+    def test_R11_retention_interruption_no_new_pruning_during_recovery(self):
+        item = self.integration_download()
+        self.old_backup()
+        self.put_tree(ops.backup_root(item) / "20010101-000000", "8.1", "another")
+        with patch.object(preferences, "effective", return_value={"minimum_free_space_mb": 50, "max_integration_backups": 1}):
+            with interrupt_move(None, None, lambda a, b: ".ui-manager-prune-" in b.name):
+                with self.assertRaises(OSError):
+                    ops.execute(ops.review("install", item["id"], "compartida"))
+        record = tx.read()
+        self.assertEqual(len(record["retention_started"]), 1)
+        self.assertTrue(tx.backup_valid(record))
+        self.recover("complete")
+        untouched = {"20000101-000000", "20010101-000000"} - set(record["retention_started"])
+        self.assertTrue(all((ops.backup_root(item) / name).exists() for name in untouched))
+
+    def test_R12_report_written_before_interruption(self):
+        real = fs.write_atomic
+        def interrupted(path, data, **kw):
+            real(path, data, **kw)
+            if path.parent.name == "operation-reports":
+                raise OSError("report written")
+        with patch.object(fs, "write_atomic", side_effect=interrupted):
+            with self.assertRaises(OSError):
+                ops.execute(ops.review("remove", self.item["id"], "compartida"))
+        reports = list((self.root / "ui-manager/operation-reports").glob("*.txt"))
+        self.assertEqual(len(reports), 1)
+        original = reports[0].read_bytes()
+        self.recover("complete")
+        self.assertEqual(reports[0].read_bytes(), original)
+        self.assertEqual(len(list(reports[0].parent.glob("*.txt"))), 1)
+
+    def test_R13_journal_replaced_but_fsync_failed(self):
+        real = fs.write_atomic
+        def interrupted(path, data, **kw):
+            real(path, data, **kw)
+            if path.name == "pending.json" and "preparar archivos" in data.decode():
+                raise OSError("unable to confirm fsync")
+        with patch.object(fs, "write_atomic", side_effect=interrupted):
+            with self.assertRaises(OSError):
+                ops.execute(ops.review("remove", self.item["id"], "compartida"))
+        self.assertIn("preparar archivos", tx.read()["step"])
+        self.assertEqual(ops.snapshot(self.path), self.original)
+        self.recover("rollback")
+
+    def test_R15_rename_error_before_change(self):
+        real = fs.rename_exclusive
+        def failure(a, b):
+            if a == self.path:
+                raise OSError("EXDEV")
+            real(a, b)
+        with patch.object(fs, "rename_exclusive", side_effect=failure):
+            with self.assertRaises(OSError):
+                ops.execute(ops.review("remove", self.item["id"], "compartida"))
+        self.assertEqual(ops.snapshot(self.path), self.original)
+        self.recover("rollback")
+
+    def test_R17_abrupt_child_death_after_rename(self):
+        result = subprocess.run([sys.executable, __file__, "--crash", str(self.root)], check=False)
+        expected = -signal.SIGKILL if os.name == "posix" else 75
+        self.assertEqual(result.returncode, expected)
+        self.assertFalse(self.path.exists())
+        self.assertTrue(tx.backup_valid(tx.read()))
+        self.recover("rollback")
+
+    def test_R19_repeated_start_is_inert(self):
+        self.perform_remove_cut()
+        before = fs.snapshot(self.root)
+        for _ in range(3):
+            self.assertTrue(tx.status())
+            tx.recovery_review()
+        self.assertEqual(fs.snapshot(self.root), before)
+
+    def test_R20_interruption_during_rollback(self):
+        self.perform_remove_cut()
+        with interrupt_move(None, None, lambda a, b: b == self.path):
+            with self.assertRaises(OSError):
+                tx.recover(tx.recovery_review(), "rollback")
+        self.assertEqual(ops.snapshot(self.path), self.original)
+        self.recover("rollback")
+        self.assertEqual(ops.snapshot(self.path), self.original)
+
+    def test_R22_missing_backup_previous_available(self):
+        self.perform_remove_cut()
+        record = tx.read()
+        paths = tx.role_paths(record)
+        fs.remove_verified(paths["backup"], ops.snapshot(paths["backup"]))
+        self.recover("rollback")
+        self.assertEqual(ops.snapshot(self.path), self.original)
+
+    def test_R23_missing_backup_and_previous(self):
+        self.perform_remove_cut()
+        paths = tx.role_paths(tx.read())
+        for key in ("backup", "active_previous"):
+            fs.remove_verified(paths[key], ops.snapshot(paths[key]))
+        review = tx.recovery_review()
+        self.assertEqual(review["opciones"], [])
+        self.assertTrue(tx.status())
+        self.verify_other()
+
+    def test_R24_invalid_record(self):
+        tx.directory().mkdir(parents=True)
+        tx.pending_path().write_text('{"schema":1,"plan":{"ruta":"/outside"}}')
+        self.assertTrue(tx.status())
+        with self.assertRaises(ValueError):
+            tx.recovery_review()
+        with self.assertRaises(ValueError):
+            ops.execute(ops.review("remove", self.item["id"], "compartida"))
+        self.assertEqual(ops.snapshot(self.path), self.original)
+
+    def test_R25_historical_leftover(self):
+        orphan = self.path.with_name(self.path.name + ".ui_manager_previous")
+        orphan.mkdir()
+        (orphan / "data").write_text("preserve")
+        self.assertTrue(tx.status())
+        with self.assertRaises(ValueError):
+            ops.execute(ops.review("remove", self.item["id"], "compartida"))
+        self.assertTrue(orphan.exists())
+
+    def test_R27_insufficient_space(self):
+        with patch.object(ops, "check_space", side_effect=ValueError("espacio")):
+            with self.assertRaises(ValueError):
+                ops.execute(ops.review("remove", self.item["id"], "compartida"))
+        self.assertEqual(ops.snapshot(self.path), self.original)
+        self.recover("rollback")
+
+    def test_R28_new_operation_blocked(self):
+        self.perform_remove_cut()
+        with self.assertRaises(ValueError):
+            web.handle({"action": "install", "key": self.item["id"], "source": "compartida", "csrf": web.CSRF})
+        self.assertIn("Operación pendiente", web.home())
+
+    def test_R29_bounded_journal(self):
+        with patch.object(tx, "MAX_RECORD", 30):
+            with self.assertRaises(ValueError):
+                ops.execute(ops.review("remove", self.item["id"], "compartida"))
+        self.assertFalse(tx.pending_path().exists())
+        self.assertEqual(ops.snapshot(self.path), self.original)
+
+    def test_C02_changed_origin_before_copy(self):
+        real = fs.copy_verified
+        def changed(source, target, expected):
+            (source / "data.py").write_text("external")
+            real(source, target, expected)
+        with patch.object(fs, "copy_verified", side_effect=changed):
+            with self.assertRaises(ValueError):
+                ops.execute(ops.review("remove", self.item["id"], "compartida"))
+        self.assertEqual((self.path / "data.py").read_text(), "external")
+        self.assertEqual(tx.recovery_review()["opciones"], [])
+
+    def test_C03_destination_appears(self):
+        a, b = self.root / "a", self.root / "b"
+        a.write_bytes(b"from")
+        b.write_bytes(b"external")
+        with self.assertRaises(OSError):
+            fs.rename_exclusive(a, b)
+        self.assertEqual(a.read_bytes(), b"from")
+        self.assertEqual(b.read_bytes(), b"external")
+
+    def test_C04_source_changed_just_before_move(self):
+        real = fs.rename_exclusive
+        def changed(a, b):
+            if a == self.path:
+                (a / "data.py").write_text("external")
+            real(a, b)
+        with patch.object(fs, "rename_exclusive", side_effect=changed):
+            with self.assertRaises(ValueError):
+                ops.execute(ops.review("remove", self.item["id"], "compartida"))
+        previous = tx.role_paths(tx.read())["active_previous"]
+        self.assertEqual((previous / "data.py").read_text(), "external")
+        self.assertTrue(tx.status())
+        self.assertEqual(tx.recovery_review()["opciones"], [])
+
+    def test_C05_hardlink_rejected(self):
+        try:
+            os.link(self.other / "unrelated", self.path / "link")
+        except OSError:
+            self.skipTest("El entorno local no permite crear enlaces duros")
+        with self.assertRaises(ValueError):
+            ops.review("remove", self.item["id"], "compartida")
+        self.verify_other()
+
+    def test_C06_recovery_changes_between_review_and_confirmation(self):
+        self.perform_remove_cut()
+        review = tx.recovery_review()
+        self.put_tree(self.path, "new", "external")
+        with self.assertRaises(ValueError):
+            tx.recover(review, "rollback")
+        self.assertEqual((self.path / "data.py").read_text(), "external")
+        self.assertEqual(tx.recovery_review()["opciones"], [])
+
+    def test_C07_extra_file_in_cleanup(self):
+        self.perform_remove_cut()
+        previous = tx.role_paths(tx.read())["active_previous"]
+        (previous / "unrelated-created").write_text("external")
+        with self.assertRaises(ValueError):
+            tx.recover(tx.recovery_review(), "complete")
+        self.assertEqual((previous / "unrelated-created").read_text(), "external")
+
+    def test_C11_catalog_change_blocks_recovery(self):
+        self.perform_remove_cut()
+        items = ops.catalog()
+        next(i for i in items if i["id"] == self.item["id"])["version"] = "99.0"
+        with patch.object(ops, "catalog", return_value=items):
+            self.assertTrue(tx.status())
+            with self.assertRaises(ValueError):
+                tx.recovery_review()
+
+    def test_C13_exclusive_lock(self):
+        with tx.locked():
+            with self.assertRaises(OSError):
+                with tx.locked():
+                    self.fail("second lock accepted")
+
+
+def crash_after_rename(root):
+    with patch.object(ops, "ROOT", root), patch.object(preferences, "effective", return_value=dict(preferences.DEFAULTS)):
+        item = ops.component("smart_entity_timer")
+        active = ops.known_paths(item)["compartida"]
+        real = fs.rename_exclusive
+        def killed(a, b):
+            real(a, b)
+            if a == active:
+                if os.name == "posix":
+                    os.kill(os.getpid(), signal.SIGKILL)
+                os._exit(75)
+        with patch.object(fs, "rename_exclusive", side_effect=killed):
+            ops.execute(ops.review("remove", item["id"], "compartida"))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--crash":
+        crash_after_rename(Path(sys.argv[2]))
+    else:
+        unittest.main()

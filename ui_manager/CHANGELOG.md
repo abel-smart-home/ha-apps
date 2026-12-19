@@ -3,6 +3,9 @@
 ## 1.4.1-alpha.1
 
 - Migración condicionada de preferencias de espacio y retención mediante la API propia de Supervisor; las opciones antiguas de tareas no se reactivan.
+- Expediente persistente de una operación, respaldo completo antes de intervenir, publicación sin reemplazar destinos inesperados y detección de interrupciones al iniciar.
+- Revisión y confirmación explícitas para restituir el estado anterior o completar un mantenimiento verificable, conservando datos y reportes pendientes.
+- Retención de respaldos únicamente tras operaciones exitosas y sobre copias previamente revisadas; se protegen las copias asociadas a recuperación.
 
 ## 1.4.0
 

@@ -224,6 +224,7 @@ jobs:
             BUILD_DATE=${{ needs.init.outputs.build_date }}
             BUILD_SOURCE=${{ needs.init.outputs.source }}
             BUILD_IMAGE=${{ needs.init.outputs.image_ref }}
+            BUILD_PREBUILT=true
           labels: |
             io.hass.name=Smart Home UI Manager
             io.hass.description=Instala, valida, diagnostica, genera inventarios y restaura componentes personalizados para Home Assistant
