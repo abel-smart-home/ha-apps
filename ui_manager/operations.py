@@ -120,18 +120,22 @@ def validated_backup(item, name):
     if not backups.BACKUP_NAME_PATTERN.fullmatch(name):
         raise ValueError("Nombre de respaldo inválido")
     path = backup_root(item) / name
-    if not path.is_dir() or snapshot(path) is None:
+    original = snapshot(path)
+    if not path.is_dir() or original is None:
         raise ValueError("Respaldo no disponible")
     meta = safe_path(path.with_suffix(".json"))
+    original_meta = snapshot(meta)
     if meta.exists():
-        snapshot(meta)
         metadata = backups.read_json(meta)  # malformed metadata is not a legacy backup
-        if "full_snapshot_sha256" in metadata and metadata["full_snapshot_sha256"] != fingerprint(snapshot(path)):
+        if "full_snapshot_sha256" in metadata and metadata["full_snapshot_sha256"] != fingerprint(original):
             raise ValueError("La huella completa del respaldo no coincide")
     manifest = backups.read_json(path / "manifest.json")
     if manifest.get("domain") != item["integration_id"]:
         raise ValueError("El dominio del respaldo no corresponde")
-    return backups.validate_backup(path, backups.load_integration_definition(CATALOG, item["id"]))
+    info = backups.validate_backup(path, backups.load_integration_definition(CATALOG, item["id"]))
+    if snapshot(path) != original or snapshot(meta) != original_meta:
+        raise ValueError("El respaldo cambió durante la validación")
+    return info
 
 
 def report(message):

@@ -164,8 +164,13 @@ def old_artifacts():
         for path in ops().known_paths(item).values():
             ops().safe_path(path.parent)
             if path.parent.is_dir():
-                for pattern in (path.name + ".ui_manager_*", path.name + ".ui-manager-*"):
+                for pattern in (path.name + ".ui_manager_*", path.name + ".ui-manager-*", "." + path.name + ".ui-manager.*"):
                     leftovers.extend(path.parent.glob(pattern))
+            marker = marker_path(item, {"acción": "install", "ruta": str(path)})
+            if marker and marker.parent.is_dir():
+                ops().safe_path(marker.parent)
+                leftovers.extend(marker.parent.glob(marker.name + ".ui-manager-*"))
+                leftovers.extend(marker.parent.glob("." + marker.name + ".ui-manager-*.tmp"))
         if item["type"] == "integration":
             roots = [ops().backup_root(item)]
         else:
@@ -174,6 +179,7 @@ def old_artifacts():
             if backup_root.is_dir():
                 leftovers.extend(backup_root.glob(".ui-manager-backup-*"))
                 leftovers.extend(backup_root.glob(".ui-manager-prune-*"))
+                leftovers.extend(backup_root.glob(".*.json.*.tmp"))
     return sorted(set(map(str, leftovers)))
 
 
@@ -623,6 +629,7 @@ def cleanup(record, reviewed=None):
             raise ValueError("Respaldo parcial no revisado; se conservó")
         intent(record, "limpiar respaldo parcial identificado")
         fs.remove_verified(paths["backup_stage"], expected)
+        record["cleaned"].append("backup_stage")
         done(record, "limpieza respaldo parcial")
     if rolled_back and "backup_meta" in paths and snapshot(paths["backup"]) is None and snapshot(paths["backup_meta"]) is not None:
         expected = reviewed.get("backup_meta") if reviewed else None
@@ -630,6 +637,7 @@ def cleanup(record, reviewed=None):
             raise ValueError("Metadatos huérfanos no revisados")
         intent(record, "limpiar metadatos de respaldo no publicado")
         fs.unlink(paths["backup_meta"], expected)
+        record["cleaned"].append("backup_meta")
         done(record, "metadatos huérfanos")
 
 
@@ -723,8 +731,15 @@ def report_text(record):
         message.append(f"Respaldo verificado: {paths['backup']} · Huella completa: {ops().fingerprint(record['backup_manifest'])}")
     if record["recovery"]:
         message.append("Recuperación confirmada: " + str(record["recovery"]["choice"]))
-    message.extend([record["resource_result"], f"Retención aplicada: {record['retention_done']}",
-                    plan.get("efectos y pasos pendientes", "Reinicia Core si cambió una integración o recarga el navegador si cambió una tarjeta."),
+        message.append(f"Fase interrumpida: {record['recovery'].get('phase', '')} · {record['recovery'].get('step', '')}")
+    message.append(f"Temporales resueltos: {record['cleaned']}")
+    if "marker" in paths:
+        message.append(f"Marcador anterior y actual: {ops().fingerprint(plan['marcador anterior'])} / {ops().fingerprint(snapshot(paths['marker']))}")
+    if record["backup_name"] and not backup_valid(record):
+        message.append("Respaldo nuevo: no se publicó una copia completa verificable.")
+    effects = ("Estado anterior recuperado. Revisa Core si durante la operación se llegaron a activar archivos o modificar recursos."
+               if record["outcome"] == "rolled_back" else plan.get("efectos y pasos pendientes", "Reinicia Core si cambió una integración o recarga el navegador si cambió una tarjeta."))
+    message.extend([record["resource_result"], f"Retención aplicada: {record['retention_done']}", effects,
                     str(plan.get("referencias", ""))])
     return "\n".join(message) + "\n"
 
@@ -856,7 +871,7 @@ def recover(review, choice):
         if current != review or choice not in current["opciones"]:
             raise ValueError("El expediente o sus objetos cambiaron; vuelve a revisar")
         record = read()
-        record["recovery"] = {"choice": choice, "revision": current["revision"]}
+        record["recovery"] = {"choice": choice, "revision": current["revision"], "phase": current["fase"], "step": current["paso"]}
         write(record, "recuperación confirmada")
         if choice == "rollback" and record["outcome"] != "rolled_back":
             rollback(record)

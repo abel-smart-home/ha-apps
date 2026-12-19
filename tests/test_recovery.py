@@ -161,8 +161,10 @@ class RecoveryTests(unittest.TestCase):
 
     def test_R05_R21_remove_rollback(self):
         self.perform_remove_cut()
-        self.recover("rollback")
+        result = self.recover("rollback")
         self.assertEqual(ops.snapshot(self.path), self.original)
+        self.assertIn("Fase interrumpida", result)
+        self.assertNotIn("Se retirarán solo los archivos enumerados", result)
 
     def test_R06_restore_complete_after_first_rename(self):
         old = self.old_backup()
@@ -347,6 +349,33 @@ class RecoveryTests(unittest.TestCase):
             ops.execute(ops.review("remove", self.item["id"], "compartida"))
         self.assertTrue(orphan.exists())
 
+    def test_R25_historical_card_stage(self):
+        card = ops.component("mushroom")
+        path = ops.known_paths(card)["ui_manager"]
+        path.parent.mkdir(parents=True)
+        leftover = path.with_name("." + path.name + ".ui-manager.old123")
+        leftover.write_bytes(b"partial")
+        self.assertIn(str(leftover), tx.status()["rutas"])
+        self.assertEqual(leftover.read_bytes(), b"partial")
+
+    def test_R26_recovery_cancel_expiry_and_single_use(self):
+        self.perform_remove_cut()
+        plan = tx.recovery_review()
+        token = web.create_pending({"recuperación": plan, "elección": "rollback"})
+        web.cancel(token)
+        with self.assertRaisesRegex(ValueError, "caducada"):
+            web.confirm(token)
+        token = web.create_pending({"recuperación": plan, "elección": "rollback"})
+        web.PENDING[token] = (-1, web.PENDING[token][1])
+        with self.assertRaisesRegex(ValueError, "caducada"):
+            web.confirm(token)
+        self.assertFalse(self.path.exists())
+        token = web.create_pending({"recuperación": plan, "elección": "rollback"})
+        web.confirm(token)
+        with self.assertRaisesRegex(ValueError, "caducada"):
+            web.confirm(token)
+        self.assertEqual(ops.snapshot(self.path), self.original)
+
     def test_R27_insufficient_space(self):
         with patch.object(ops, "check_space", side_effect=ValueError("espacio")):
             with self.assertRaises(ValueError):
@@ -435,6 +464,23 @@ class RecoveryTests(unittest.TestCase):
             self.assertTrue(tx.status())
             with self.assertRaises(ValueError):
                 tx.recovery_review()
+
+    def test_C10_unavailable_resources_no_yaml_or_storage_edit(self):
+        card = ops.component("mushroom")
+        path = ops.known_paths(card)["ui_manager"]
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"fixture")
+        yaml = self.root / "ui-lovelace.yaml"
+        yaml.write_text("resources: []")
+        storage = self.root / ".storage/lovelace_resources"
+        storage.parent.mkdir()
+        storage.write_text("unrelated")
+        with patch.object(ops, "resource_review", return_value={"estado": "no comprobado"}), \
+                patch.object(resources, "change_verified") as effect:
+            ops.execute(ops.review("remove", "mushroom", "ui_manager"))
+        effect.assert_not_called()
+        self.assertEqual(yaml.read_text(), "resources: []")
+        self.assertEqual(storage.read_text(), "unrelated")
 
     def test_C13_exclusive_lock(self):
         with tx.locked():
