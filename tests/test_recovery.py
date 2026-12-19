@@ -439,6 +439,12 @@ class RecoveryTests(unittest.TestCase):
             ops.review("remove", self.item["id"], "compartida")
         self.verify_other()
 
+    def test_C05_nested_mount_rejected(self):
+        with patch.object(ops, "linux_mountpoints", return_value={self.root, self.path}):
+            with self.assertRaisesRegex(ValueError, "Montaje anidado"):
+                ops.review("remove", self.item["id"], "compartida")
+        self.assertEqual(ops.snapshot(self.path), self.original)
+
     def test_C06_recovery_changes_between_review_and_confirmation(self):
         self.perform_remove_cut()
         review = tx.recovery_review()

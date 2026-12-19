@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -42,14 +43,28 @@ def known_paths(item):
     }
 
 
+def linux_mountpoints():
+    if not durable.LINUX:
+        return set()
+    try:
+        lines = Path("/proc/self/mountinfo").read_text(encoding="utf-8").splitlines()
+        return {Path(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), line.split()[4]))
+                for line in lines}
+    except (OSError, IndexError, ValueError) as error:
+        raise ValueError("No se pudieron verificar los puntos de montaje") from error
+
+
 def safe_path(path):
     """Reject all links, special files, traversal and paths outside the config mount."""
     path = Path(path)
     if not path.is_absolute() or ".." in path.parts or not path.is_relative_to(ROOT) or path == ROOT:
         raise ValueError(f"Ruta no autorizada: {path}")
+    mounts = linux_mountpoints()
     for parent in (path, *path.parents):
         if parent.is_symlink():
             raise ValueError(f"Enlace simbólico no permitido: {parent}")
+        if parent != ROOT and parent.is_relative_to(ROOT) and parent in mounts:
+            raise ValueError(f"Montaje anidado no autorizado: {parent}")
         if parent.exists() and parent != path and not parent.is_dir():
             raise ValueError(f"Ruta padre inválida: {parent}")
     if path.exists() and not (path.is_file() or path.is_dir()):
