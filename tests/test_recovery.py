@@ -396,6 +396,19 @@ class RecoveryTests(unittest.TestCase):
         self.assertFalse(tx.pending_path().exists())
         self.assertEqual(ops.snapshot(self.path), self.original)
 
+    def test_R29_report_capacity_reserved_before_mutation(self):
+        references = {"posibles referencias": [
+            "/config/.storage/lovelace." + str(i).zfill(5) + "a" * 180
+            for i in range(800)
+        ]}
+        with patch.object(ops, "reference_review", return_value=references):
+            plan = ops.review("remove", self.item["id"], "compartida")
+            with self.assertRaisesRegex(ValueError, "capacidad"):
+                ops.execute(plan)
+        self.assertFalse(tx.pending_path().exists())
+        self.assertEqual(ops.snapshot(self.path), self.original)
+        self.assertEqual(list(ops.available_backups(self.item)), [])
+
     def test_C02_changed_origin_before_copy(self):
         real = fs.copy_verified
         def changed(source, target, expected):

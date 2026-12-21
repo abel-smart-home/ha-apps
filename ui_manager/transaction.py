@@ -15,6 +15,7 @@ import durable as fs
 
 
 MAX_RECORD = 256 * 1024
+REPORT_FIXED_RESERVE = 16 * 1024
 UUID = re.compile(r"[0-9a-f]{32}\Z")
 SHA = re.compile(r"[0-9a-f]{64}\Z")
 
@@ -140,6 +141,18 @@ def read():
         raise ValueError("Expediente pendiente no verificable; conserva el registro para revisión manual.") from error
 
 
+def completion_reserve(record):
+    """Reserve the variable parts of the final report and retention progress."""
+    if record["report_content"] is not None or record["phase"] not in {"PREPARE", "BACKUP"}:
+        return 0
+    plan = record["plan"]
+    candidates = [entry["nombre"] for entry in plan.get("retención revisada", [])]
+    variable = [str(plan.get("referencias", "")), plan.get("efectos y pasos pendientes", ""),
+                candidates, candidates, str(candidates)]
+    # Allow for the report's fixed fields, paths, hashes and recovery/resource steps.
+    return REPORT_FIXED_RESERVE + len(json.dumps(variable, ensure_ascii=False).encode("utf-8"))
+
+
 def write(record, step, phase=None):
     previous_digest = record.get("_loaded_digest")
     if record["revision"] and hashlib.sha256(fs.read_file(pending_path(), MAX_RECORD)).hexdigest() != previous_digest:
@@ -149,7 +162,7 @@ def write(record, step, phase=None):
         record["phase"] = phase
     record["step"] = step
     payload = json.dumps({key: value for key, value in record.items() if key != "_loaded_digest"}, ensure_ascii=False, sort_keys=True).encode("utf-8")
-    if len(payload) > MAX_RECORD:
+    if len(payload) + completion_reserve(record) > MAX_RECORD:
         raise ValueError("El expediente supera su capacidad; no se ejecutó el siguiente efecto.")
     fs.write_atomic(pending_path(), payload, replace=record["revision"] > 1)
     record["_loaded_digest"] = hashlib.sha256(payload).hexdigest()
