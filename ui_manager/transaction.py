@@ -924,7 +924,7 @@ def recovery_review():
             "estado instalación": active_state,
             "estado anterior": ("Original conservado en la instalación actual" if previous is None and old is not None and active == old else
                                 "Ausente" if previous is None else
-                                "Verificado" if previous == old else "Parcial o no verificable"),
+                                "Verificada" if previous == old else "Parcial o no verificable"),
             "estado respaldo": backup_state,
             "recursos previstos": {"ruta": planned[0], "antes": planned[1], "después": planned[2]}
                 if planned else plan.get("recursos"),

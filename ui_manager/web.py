@@ -36,7 +36,7 @@ body{{font:16px system-ui,sans-serif;line-height:1.5;margin:0 auto;padding:24px;
 h1{{font-size:1.65rem;margin:0}}h2{{font-size:1.2rem}}section{{background:white;border:1px solid #d9e0e6;border-radius:10px;padding:16px;margin:16px 0}}
 button{{font:inherit;background:#137c9d;color:white;border:0;border-radius:6px;padding:8px 14px;cursor:pointer;margin:4px 0}}
 a{{color:#075e83}}button.link{{background:none;color:#075e83;padding:0;text-decoration:underline;border:0}}form{{display:inline-block;margin-right:8px}}dl{{display:grid;grid-template-columns:minmax(130px,1fr) 3fr;gap:6px;margin:12px 0}}dd{{margin:0;overflow-wrap:anywhere}}dt{{font-weight:600}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:#edf2f5;padding:12px}}select,input{{font:inherit;padding:6px;max-width:100%}}
-.recovery h3{{font-size:1rem;margin:0 0 8px}}.recovery p{{margin:8px 0}}.recovery .summary{{background:#edf2f5;border-radius:6px;padding:12px}}.recovery .warning{{border-left:4px solid #a75513;background:#fff3e7;padding:10px 12px;overflow-wrap:anywhere}}.recovery .alternatives{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:12px}}.recovery .alternative{{border:1px solid #d9e0e6;border-radius:8px;padding:14px;display:flex;flex-direction:column;align-items:flex-start}}.recovery .alternative form{{margin-top:auto}}.recovery details{{margin-top:18px;border-top:1px solid #d9e0e6;padding-top:12px}}.recovery summary{{cursor:pointer;color:#075e83;font-weight:600}}.recovery ul{{padding-left:22px;overflow-wrap:anywhere}}.recovery .confirmation{{border:1px solid #d9e0e6;padding:14px;border-radius:8px;margin-top:16px}}
+.recovery h3{{font-size:1rem;margin:0 0 8px}}.recovery p{{margin:8px 0;overflow-wrap:anywhere}}.recovery .summary{{background:#edf2f5;border-radius:6px;padding:12px;margin-bottom:16px}}.recovery .warning{{border-left:4px solid #a75513;background:#fff3e7;padding:10px 12px;overflow-wrap:anywhere}}.recovery .alternatives{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:12px}}.recovery .alternative{{border:1px solid #d9e0e6;border-radius:8px;padding:14px;display:flex;flex-direction:column;align-items:flex-start}}.recovery .alternative form{{margin-top:auto}}.recovery details{{margin-top:18px;border-top:1px solid #d9e0e6;padding-top:12px}}.recovery summary{{cursor:pointer;color:#075e83;font-weight:600}}.recovery ul{{padding-left:22px;overflow-wrap:anywhere}}.recovery .confirmation{{border:1px solid #d9e0e6;padding:14px;border-radius:8px;margin-top:16px}}
 @media(max-width:560px){{.recovery dl{{grid-template-columns:1fr;gap:3px}}.recovery dd{{margin:0 0 9px}}.recovery .alternative form,.recovery .confirmation form{{display:block;width:100%;margin-right:0}}.recovery .alternative button,.recovery .confirmation button{{width:100%;white-space:normal}}.recovery .confirmation button.link{{width:auto}}}}
 </style><header><h1>Smart Home UI Manager</h1><p>1.4.1-alpha.1</p>{navigation}</header>{content}</html>"""
 
@@ -138,7 +138,8 @@ def recovery_resources(plan):
         return ""
     parts = ["<h3>Recursos Lovelace</h3>"]
     if "ruta" in resources:
-        parts.append("<p>" + escape(resources["ruta"]) + "</p>")
+        base = resources["ruta"]
+        parts.append("<p>" + escape(base) + "</p>")
         if plan["recursos no disponibles"]:
             parts.append('<p class="warning">Core no respondió; el estado actual del recurso no es verificable.</p>')
         for title, entries in (("Antes de la operación", resources["antes"]),
@@ -149,7 +150,15 @@ def recovery_resources(plan):
             elif not entries:
                 value = "Sin recurso registrado"
             else:
-                value = ", ".join(f"{entry.get('url', '')} ({entry.get('type', entry.get('res_type', ''))})" for entry in entries)
+                labels = []
+                for entry in entries:
+                    url = entry.get("url", "")
+                    if url == base:
+                        url = "Sin parámetros"
+                    elif url.startswith(base + "?"):
+                        url = url[len(base):]
+                    labels.append(f"{url} ({entry.get('type', entry.get('res_type', ''))})")
+                value = ", ".join(labels)
             parts.append(details({title: value}))
     elif "recursos encontrados" in resources:
         parts.append("<p>Recursos detectados para revisión manual:</p><ul>" +
