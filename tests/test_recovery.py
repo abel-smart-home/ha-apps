@@ -635,6 +635,178 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(yaml.read_text(), "resources: []")
         self.assertEqual(storage.read_text(), "unrelated")
 
+    def resource_card(self, source="ui_manager"):
+        card = ops.component("mushroom")
+        path = ops.known_paths(card)[source]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"original card")
+        return card, path
+
+    def prepare_card_recovery(self, action, source="ui_manager"):
+        record = tx.begin(ops.review(action, "mushroom", source))
+        tx.prepare(record)
+        tx.prepare_backup(record)
+        return record
+
+    def test_DEF141_02_yaml_without_id_remove_and_update(self):
+        card, path = self.resource_card()
+        marker = path.parent / "version"
+        marker.write_bytes(b"old\n")
+        yaml = self.root / "configuration.yaml"
+        yaml.write_text("lovelace:\n  resource_mode: yaml\n")
+        storage = self.root / ".storage/lovelace_resources"
+        storage.parent.mkdir()
+        storage.write_bytes(b"unrelated storage")
+        other = path.parent / "unrelated.js"
+        other.write_bytes(b"other card")
+        original = {p: ops.snapshot(p) for p in (path, marker, yaml, storage, other)}
+        self.current_resources[:] = [{"url": card["resource_url"], "type": "module"}]
+        items = ops.catalog()
+        next(i for i in items if i["id"] == card["id"])["sha256"] = hashlib.sha256(b"downloaded").hexdigest()
+
+        def download(_, target):
+            target.write_bytes(b"downloaded")
+            return True
+
+        with patch.object(ops, "catalog", return_value=items), patch.object(manager, "download", side_effect=download), \
+                patch.object(resources, "change_verified") as effect:
+            for action in ("remove", "install"):
+                with self.subTest(action=action):
+                    with self.assertRaisesRegex(ValueError, "Recurso sin identificador"):
+                        ops.execute(ops.review(action, card["id"], "ui_manager"))
+                    record = tx.read()
+                    journal = tx.pending_path().read_bytes()
+                    backup = tx.role_paths(record)["backup"]
+                    backup_before = ops.snapshot(backup)
+                    self.assertTrue(tx.backup_valid(record))
+                    review = tx.recovery_review()
+                    self.assertEqual(review["opciones"], ["rollback"])
+                    self.assertEqual(review["error planificación recursos"], "Recurso sin identificador")
+                    page = web.handle({"action": "recovery", "csrf": web.CSRF})
+                    self.assertIn("No se puede completar la operación: Recurso sin identificador", page)
+                    self.assertIn("Restaurar estado anterior", page)
+                    self.assertNotIn('name="choice" value="complete"', page)
+                    with self.assertRaisesRegex(ValueError, "ya no está disponible"):
+                        web.handle({"action": "recovery-review", "choice": "complete", "csrf": web.CSRF})
+                    legacy_review = dict(review)
+                    del legacy_review["error planificación recursos"]
+                    legacy_review["opciones"] = ["rollback", "complete"]
+                    token = web.create_pending({"recuperación": legacy_review, "elección": "complete"})
+                    with self.assertRaisesRegex(ValueError, "vuelve a revisar"):
+                        web.confirm(token)
+                    self.assertEqual(tx.pending_path().read_bytes(), journal)
+                    self.assertEqual({p: ops.snapshot(p) for p in original}, original)
+                    self.assertIn("Resultado: rolled_back", self.recover("rollback"))
+                    self.assertEqual(ops.snapshot(backup), backup_before)
+                    self.assertEqual({p: ops.snapshot(p) for p in original}, original)
+                    self.assertEqual(self.current_resources, [{"url": card["resource_url"], "type": "module"}])
+            effect.assert_not_called()
+
+    def test_DEF141_02_external_conflict_disables_rollback(self):
+        card, path = self.resource_card()
+        self.current_resources[:] = [{"url": card["resource_url"], "type": "module"}]
+        record = self.prepare_card_recovery("remove")
+        original = path.read_bytes()
+        review = tx.recovery_review()
+        self.assertEqual(review["opciones"], ["rollback"])
+        journal = tx.pending_path().read_bytes()
+        path.write_bytes(b"external change")
+        self.assertEqual(tx.recovery_review()["opciones"], [])
+        with self.assertRaisesRegex(ValueError, "vuelve a revisar"):
+            tx.recover(review, "rollback")
+        self.assertEqual(path.read_bytes(), b"external change")
+        self.assertEqual(tx.pending_path().read_bytes(), journal)
+        path.write_bytes(original)
+        self.assertTrue(tx.backup_valid(record))
+        self.recover("rollback")
+
+    def test_DEF141_02_invalid_plan_with_resource_change_started_blocks_all(self):
+        card, path = self.resource_card()
+        self.current_resources[:] = [{"url": card["resource_url"], "type": "module"}]
+        record = self.prepare_card_recovery("remove")
+        record["resource_started"] = True
+        tx.write(record, "fixture de expediente incompatible")
+        journal = tx.pending_path().read_bytes()
+        review = tx.recovery_review()
+        self.assertEqual(review["opciones"], [])
+        self.assertEqual(review["error planificación recursos"], "Recurso sin identificador")
+        self.assertIn("No hay una alternativa segura disponible", web.recovery_screen(review))
+        self.assertEqual(tx.pending_path().read_bytes(), journal)
+        self.assertTrue(path.is_file())
+
+    def test_DEF141_02_ambiguous_unavailable_and_foreign_card_removal(self):
+        card, _ = self.resource_card()
+        other_resources = [{"id": i, "url": card["resource_url"], "type": "module"} for i in ("a", "b")]
+        for source, resource_review in (("ui_manager", {"recursos encontrados": other_resources}),
+                                        ("ui_manager", {"estado": "Recursos no comprobados"}),
+                                        ("hacs", {"recursos encontrados": other_resources})):
+            with self.subTest(source=source, resource_review=resource_review):
+                _, path = self.resource_card(source)
+                with patch.object(ops, "resource_review", return_value=resource_review), \
+                        patch.object(resources, "current") as query, patch.object(resources, "change_verified") as effect:
+                    self.prepare_card_recovery("remove", source)
+                    review = tx.recovery_review()
+                    self.assertIsNone(review["error planificación recursos"])
+                    self.assertEqual(review["opciones"], ["rollback", "complete"])
+                    self.recover("complete")
+                    self.assertFalse(path.exists())
+                    query.assert_not_called()
+                    effect.assert_not_called()
+
+    def test_DEF141_02_required_ambiguous_or_unavailable_plan_blocks_update(self):
+        card, path = self.resource_card()
+        items = ops.catalog()
+        # The installation already matches; still requires resource planning.
+        next(i for i in items if i["id"] == card["id"])["sha256"] = ops.calculate_file_sha256(path)
+        for raw in ({"recursos encontrados": [{"id": i, "url": card["resource_url"], "type": "module"} for i in ("a", "b")]},
+                    {"estado": "Recursos no comprobados"}):
+            with self.subTest(raw=raw), patch.object(ops, "catalog", return_value=items), \
+                    patch.object(ops, "resource_review", return_value=raw):
+                self.prepare_card_recovery("install")
+                review = tx.recovery_review()
+                self.assertEqual(review["opciones"], ["rollback"])
+                self.assertIn("recurso único", review["error planificación recursos"])
+                self.recover("rollback")
+
+    def test_DEF141_02_valid_resource_and_integration_offer_both_choices(self):
+        card, path = self.resource_card()
+        marketplace = ops.known_paths(card)["hacs"]
+        marketplace.parent.mkdir(parents=True)
+        marketplace.write_bytes(b"marketplace card")
+        self.current_resources[:] = [{"id": "stored", "url": card["resource_url"], "type": "module"}]
+        self.prepare_card_recovery("remove")
+        self.assertEqual(tx.recovery_review()["opciones"], ["rollback", "complete"])
+        self.recover("rollback")
+        self.assertEqual(self.current_resources[0]["id"], "stored")
+        self.prepare_card_recovery("remove")
+        self.assertEqual(tx.recovery_review()["opciones"], ["rollback", "complete"])
+        self.recover("complete")
+        self.assertFalse(path.exists())
+        self.assertEqual(self.current_resources, [])
+        self.assertEqual(marketplace.read_bytes(), b"marketplace card")
+        with patch.object(resources, "current") as query, patch.object(resources, "change_verified") as effect:
+            self.perform_remove_cut()
+            self.assertEqual(tx.recovery_review()["opciones"], ["rollback", "complete"])
+            self.recover("rollback")
+            query.assert_not_called()
+            effect.assert_not_called()
+
+    def test_DEF141_02_core_unavailable_after_valid_review(self):
+        card, path = self.resource_card()
+        self.current_resources[:] = [{"id": "stored", "url": card["resource_url"], "type": "module"}]
+        record = self.prepare_card_recovery("remove")
+        with patch.object(resources, "current", side_effect=RuntimeError("Core offline")):
+            review = tx.recovery_review()
+            self.assertTrue(review["recursos no disponibles"])
+            self.assertIsNone(review["error planificación recursos"])
+            self.assertEqual(review["opciones"], ["rollback"])
+            self.assertIn("Core no respondió", web.recovery_screen(review))
+            record["resource_started"] = True
+            tx.write(record, "fixture de recurso iniciado")
+            self.assertEqual(tx.recovery_review()["opciones"], [])
+        self.assertTrue(path.is_file())
+        self.recover("rollback")
+
     def test_C13_exclusive_lock(self):
         with tx.locked():
             with self.assertRaises(OSError):

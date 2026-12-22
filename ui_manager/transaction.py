@@ -836,12 +836,12 @@ def recovery_review():
         raise ValueError("No hay expediente válido")
     observation = observe(record)
     verified_backup = backup_valid(record)
+    resource_error = None
     try:
         planned = resource_plan(record)
-    except ValueError:
+    except ValueError as error:
         planned = None
-        if record["resource_started"]:
-            raise
+        resource_error = str(error)
     resource_now = None
     resource_unavailable = False
     if planned is not None:
@@ -851,8 +851,10 @@ def recovery_review():
         except Exception:
             resource_unavailable = True
     choices = []
-    conflict = False
-    complete_possible = record["prepared"]
+    # An invalid required plan differs from a legitimate manual/no-resource
+    # operation. Rollback can still be verified if no resource change began.
+    conflict = resource_error is not None and record["resource_started"]
+    complete_possible = record["prepared"] and resource_error is None
     for key in ("active", "marker"):
         if key not in observation:
             continue
@@ -928,6 +930,7 @@ def recovery_review():
             "estado respaldo": backup_state,
             "recursos previstos": {"ruta": planned[0], "antes": planned[1], "después": planned[2]}
                 if planned else plan.get("recursos"),
+            "error planificación recursos": resource_error,
             "recursos no disponibles": resource_unavailable,
             "fase": record["phase"], "paso": record["step"], "opciones": choices,
             "objetos": observation, "recurso": resource_now,

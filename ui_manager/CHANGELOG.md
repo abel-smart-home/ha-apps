@@ -8,6 +8,7 @@
 - Retención de respaldos únicamente tras operaciones exitosas y sobre copias previamente revisadas; se protegen las copias asociadas a recuperación.
 - DEF-141-01: nueva comprobación del respaldo obligatorio durante el cierre y conservación del reporte no confirmado si se detecta una pérdida tardía.
 - UX-141-01: resumen de recuperación y confirmación, alternativas adaptadas a la operación y expediente desplegable en Detalles técnicos.
+- DEF-141-02: si falla la planificación requerida de recursos Lovelace, la recuperación indica el motivo, bloquea la continuación y permite restaurar el estado anterior solo si es verificable. Se conservan los expedientes de la revisión anterior.
 
 ## 1.4.0
 

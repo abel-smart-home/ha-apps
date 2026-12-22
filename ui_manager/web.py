@@ -185,6 +185,9 @@ def recovery_screen(plan, token=None, choice=None):
         content.append('<p class="warning" role="alert">No hay una alternativa segura disponible. Consulta el procedimiento de resolución manual y conserva los datos.</p>')
     elif "no verificable" in plan["estado respaldo"] or plan["estado respaldo"].startswith("Ausente:"):
         content.append('<p class="warning" role="alert">El respaldo obligatorio no se puede verificar. Revisa la alternativa disponible.</p>')
+    if plan.get("error planificación recursos"):
+        content.append('<p class="warning" role="alert">No se puede completar la operación: ' +
+                       escape(plan["error planificación recursos"]) + '. Revisa los recursos Lovelace manualmente.</p>')
     content.append(recovery_resources(plan))
     if token:
         label, effect = alternatives[choice]

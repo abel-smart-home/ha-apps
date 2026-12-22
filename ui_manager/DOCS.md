@@ -38,6 +38,8 @@ Si se interrumpe el mantenimiento, al iniciar se muestra Operación pendiente. L
 
 Una operación original solo se cierra como completada si su respaldo obligatorio sigue íntegro. Si desaparece o pierde integridad durante el cierre, se mantiene el expediente pendiente. Un reporte que ya se hubiera publicado y coincida exactamente con el expediente se conserva como archivo de evidencia con sufijo `.no-confirmado`. Si el identificador sigue pendiente, el reporte no acredita el éxito. Restaurar el estado anterior verificado puede completarse aun cuando el respaldo nuevo no llegara a publicarse.
 
+Si un recurso Lovelace carece de identificador (por ejemplo, un recurso definido en YAML), o falla una planificación requerida, la recuperación muestra el motivo y omite la alternativa de completar la operación. Restaura el estado anterior si la revisión ofrece esa opción; si detecta un conflicto o no puede verificar los objetos, conserva el expediente y sigue el procedimiento manual. UI Manager no modifica YAML ni `.storage`. Los recursos ambiguos o no comprobados durante una eliminación que admite revisión manual conservan su tratamiento anterior.
+
 El desistimiento, la restauración y el cierre son operaciones explícitas. La recuperación de una tarjeta interrumpida usa los archivos anterior y de respaldo verificados; la restauración ordinaria de tarjetas históricas sigue siendo manual. Las llamadas Lovelace se verifican individualmente. Un timeout se contrasta consultando de nuevo. Core no ofrece una transacción conjunta con el filesystem y puede cambiar recursos concurrentemente; evita otras modificaciones durante la operación.
 
 ### Resolución manual de expedientes no verificables
