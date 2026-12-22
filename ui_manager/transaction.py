@@ -736,7 +736,8 @@ def report_text(record):
         first = f"Restaurado: {plan['ruta']}"
     else:
         first = f"Instalación / verificación completada: {plan['ruta']}"
-    message = [first, f"Identificador: {record['id']}", f"Inicio UTC: {record['created']}",
+    message = ["Informe condicionado al cierre del expediente: si el mismo identificador sigue pendiente, el resultado no está confirmado.",
+               first, f"Identificador: {record['id']}", f"Inicio UTC: {record['created']}",
                f"Componente: {plan['nombre']}", f"Preferencias: {plan['preferencias']}",
                f"Resultado: {record['outcome']}",
                f"Huellas originales y finales: {ops().fingerprint(plan['archivos actuales'])} / {ops().fingerprint(snapshot(paths['active']))}"]
@@ -749,12 +750,37 @@ def report_text(record):
     if "marker" in paths:
         message.append(f"Marcador anterior y actual: {ops().fingerprint(plan['marcador anterior'])} / {ops().fingerprint(snapshot(paths['marker']))}")
     if record["backup_name"] and not backup_valid(record):
-        message.append("Respaldo nuevo: no se publicó una copia completa verificable.")
+        message.append("Respaldo nuevo ausente o no verificable; se comprobó el estado anterior.")
     effects = ("Estado anterior recuperado. Revisa Core si durante la operación se llegaron a activar archivos o modificar recursos."
                if record["outcome"] == "rolled_back" else plan.get("efectos y pasos pendientes", "Reinicia Core si cambió una integración o recarga el navegador si cambió una tarjeta."))
     message.extend([record["resource_result"], f"Retención aplicada: {record['retention_done']}", effects,
                     str(plan.get("referencias", ""))])
     return "\n".join(message) + "\n"
+
+
+def check_close_backup(record, paths):
+    if (record["outcome"] == "completed" and record["plan"]["archivos actuales"] is not None
+            and not record["plan"].get("instalación actual coincide") and not record["backup_name"]):
+        raise ValueError("El expediente no identifica el respaldo obligatorio; se conserva para revisión")
+    if not record["backup_name"] or backup_valid(record):
+        return
+    if record["outcome"] == "rolled_back" and snapshot(paths["backup"]) is None:
+        return  # The restored original is checked separately, even if the new backup never appeared.
+    # A report may already exist after an interrupted close. Preserve our exact
+    # report as unconfirmed evidence, without replacing or moving foreign bytes.
+    report = paths["report"]
+    observed = snapshot(report)
+    content = record["report_content"]
+    if observed is not None and content is not None and fs.read_file(report, MAX_RECORD) == content.encode():
+        if snapshot(report) == observed:
+            unconfirmed = ops().safe_path(report.with_name(f".{report.name}.{uuid.uuid4().hex}.no-confirmado"))
+            intent(record, "conservar reporte no confirmado " + unconfirmed.name, "REPORT")
+            if snapshot(report) == observed:
+                fs.rename_exclusive(report, unconfirmed)
+                if snapshot(unconfirmed) != observed:
+                    raise ValueError("El reporte cambió al conservar la evidencia")
+                done(record, "reporte no confirmado conservado " + unconfirmed.name)
+    raise ValueError("Respaldo obligatorio ausente o no verificable; se conserva el expediente")
 
 
 def close(record):
@@ -771,8 +797,7 @@ def close(record):
             expected = (record["resource_recovered"] if record["resource_recovered"] is not None else planned[1]) if record["outcome"] == "rolled_back" else record["resource_after"]
             if expected is None or resources.current(planned[0]) != expected:
                 raise ValueError("Los recursos cambiaron antes de cerrar el expediente")
-    if record["backup_name"] and snapshot(paths["backup"]) is not None and not backup_valid(record):
-        raise ValueError("Respaldo publicado no verificable; se conserva el expediente")
+    check_close_backup(record, paths)
     path = paths["report"]
     if record["report_content"] is None:
         record["report_content"] = report_text(record)
@@ -782,8 +807,10 @@ def close(record):
         fs.write_atomic(path, content)
     if fs.read_file(path, MAX_RECORD) != content:
         raise ValueError("Reporte no verificable; conserva el expediente")
+    check_close_backup(record, paths)
     write(record, "reporte verificado", "CLOSED")
     expected = snapshot(pending_path())
+    check_close_backup(record, paths)
     fs.unlink(pending_path(), expected)
     return content.decode() + f"Reporte: {path}"
 
@@ -808,6 +835,7 @@ def recovery_review():
     if record is None:
         raise ValueError("No hay expediente válido")
     observation = observe(record)
+    verified_backup = backup_valid(record)
     try:
         planned = resource_plan(record)
     except ValueError:
@@ -850,7 +878,7 @@ def recovery_review():
         if value != desired and value is None and old is not None and observation.get(key + "_previous") != old:
             complete_possible = False
         if old is not None and value != old and observation.get(key + "_previous") != old and observation.get(key + "_rollback") != old:
-            if key == "active" and not (record["backup_name"] and backup_valid(record)):
+            if key == "active" and not (record["backup_name"] and verified_backup):
                 conflict = True
             if key == "marker" and record["plan"].get("contenido marcador") is None:
                 conflict = True
@@ -864,11 +892,43 @@ def recovery_review():
     if not conflict:
         if record["outcome"] is None or (record["outcome"] == "completed" and observation["report"] is None and not record["retention_started"]):
             choices.append("rollback")
-        if not resource_unavailable and complete_possible and (backup_valid(record) or (not record["backup_ready"] and observation.get("backup") is None and observation.get("backup_stage") is None)):
+        if not resource_unavailable and complete_possible and (verified_backup or (not record["backup_ready"] and observation.get("backup") is None and observation.get("backup_stage") is None)):
             choices.append("complete")
         if record["outcome"] == "rolled_back":
             choices = ["rollback"]
-    return {"id": record["id"], "revision": record["revision"], "componente": record["plan"]["nombre"],
+    plan = record["plan"]
+    active = observation["active"]
+    old = before_value(record, "active")
+    previous = observation["active_previous"]
+    if active is None:
+        active_state = "Ausente"
+    elif active == old:
+        active_state = "Coincide con el estado anterior"
+    elif record["prepared"] and active == record["desired"].get("active"):
+        active_state = "Coincide con el contenido previsto"
+    else:
+        active_state = "No verificable o modificado externamente"
+    if not record["backup_name"]:
+        backup_state = "No se requiere respaldo nuevo"
+    elif verified_backup:
+        backup_state = "Publicado y verificado"
+    elif observation.get("backup") is not None:
+        backup_state = "Publicado, pero no verificable"
+    elif record["backup_ready"]:
+        backup_state = "Ausente: el respaldo publicado ya no está disponible"
+    else:
+        backup_state = "Sin publicar (puede haber una copia parcial)"
+    return {"id": record["id"], "revision": record["revision"], "componente": plan["nombre"],
+            "acción": plan["acción"], "existía instalación": old is not None,
+            "solo verificación": bool(plan.get("instalación actual coincide")),
+            "estado instalación": active_state,
+            "estado anterior": ("Original conservado en la instalación actual" if previous is None and old is not None and active == old else
+                                "Ausente" if previous is None else
+                                "Verificado" if previous == old else "Parcial o no verificable"),
+            "estado respaldo": backup_state,
+            "recursos previstos": {"ruta": planned[0], "antes": planned[1], "después": planned[2]}
+                if planned else plan.get("recursos"),
+            "recursos no disponibles": resource_unavailable,
             "fase": record["phase"], "paso": record["step"], "opciones": choices,
             "objetos": observation, "recurso": resource_now,
             "detalle": "Conflicto: conserva los datos y revisa manualmente." if conflict else "Verifica los objetos y confirma una sola alternativa."}

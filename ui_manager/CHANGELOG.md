@@ -6,6 +6,8 @@
 - Expediente persistente de una operación, respaldo completo antes de intervenir, publicación sin reemplazar destinos inesperados y detección de interrupciones al iniciar.
 - Revisión y confirmación explícitas para restituir el estado anterior o completar un mantenimiento verificable, conservando datos y reportes pendientes.
 - Retención de respaldos únicamente tras operaciones exitosas y sobre copias previamente revisadas; se protegen las copias asociadas a recuperación.
+- DEF-141-01: nueva comprobación del respaldo obligatorio durante el cierre y conservación del reporte no confirmado si se detecta una pérdida tardía.
+- UX-141-01: resumen de recuperación y confirmación, alternativas adaptadas a la operación y expediente desplegable en Detalles técnicos.
 
 ## 1.4.0
 

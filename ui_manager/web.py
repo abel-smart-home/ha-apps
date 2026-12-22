@@ -36,6 +36,8 @@ body{{font:16px system-ui,sans-serif;line-height:1.5;margin:0 auto;padding:24px;
 h1{{font-size:1.65rem;margin:0}}h2{{font-size:1.2rem}}section{{background:white;border:1px solid #d9e0e6;border-radius:10px;padding:16px;margin:16px 0}}
 button{{font:inherit;background:#137c9d;color:white;border:0;border-radius:6px;padding:8px 14px;cursor:pointer;margin:4px 0}}
 a{{color:#075e83}}button.link{{background:none;color:#075e83;padding:0;text-decoration:underline;border:0}}form{{display:inline-block;margin-right:8px}}dl{{display:grid;grid-template-columns:minmax(130px,1fr) 3fr;gap:6px;margin:12px 0}}dd{{margin:0;overflow-wrap:anywhere}}dt{{font-weight:600}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:#edf2f5;padding:12px}}select,input{{font:inherit;padding:6px;max-width:100%}}
+.recovery h3{{font-size:1rem;margin:0 0 8px}}.recovery p{{margin:8px 0}}.recovery .summary{{background:#edf2f5;border-radius:6px;padding:12px}}.recovery .warning{{border-left:4px solid #a75513;background:#fff3e7;padding:10px 12px;overflow-wrap:anywhere}}.recovery .alternatives{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:12px}}.recovery .alternative{{border:1px solid #d9e0e6;border-radius:8px;padding:14px;display:flex;flex-direction:column;align-items:flex-start}}.recovery .alternative form{{margin-top:auto}}.recovery details{{margin-top:18px;border-top:1px solid #d9e0e6;padding-top:12px}}.recovery summary{{cursor:pointer;color:#075e83;font-weight:600}}.recovery ul{{padding-left:22px;overflow-wrap:anywhere}}.recovery .confirmation{{border:1px solid #d9e0e6;padding:14px;border-radius:8px;margin-top:16px}}
+@media(max-width:560px){{.recovery dl{{grid-template-columns:1fr;gap:3px}}.recovery dd{{margin:0 0 9px}}.recovery .alternative form,.recovery .confirmation form{{display:block;width:100%;margin-right:0}}.recovery .alternative button,.recovery .confirmation button{{width:100%;white-space:normal}}.recovery .confirmation button.link{{width:auto}}}}
 </style><header><h1>Smart Home UI Manager</h1><p>1.4.1-alpha.1</p>{navigation}</header>{content}</html>"""
 
 
@@ -117,6 +119,82 @@ def cancel(token):
     return page('<h2>Operación cancelada</h2><p>La confirmación ha quedado invalidada.</p>')
 
 
+def recovery_operation(plan):
+    action = plan["acción"]
+    if action == "install":
+        if plan["solo verificación"]:
+            return "Verificación de instalación", "Completar instalación", "Verificará el contenido aprobado y finalizará los recursos pendientes."
+        if plan["existía instalación"]:
+            return "Actualización", "Completar actualización", "Activará el contenido preparado y verificará el respaldo y los recursos correspondientes."
+        return "Instalación", "Completar instalación", "Activará el contenido preparado y configurará los recursos correspondientes."
+    if action == "remove":
+        return "Eliminación", "Completar eliminación", "Retirará la copia seleccionada y el recurso identificado, cuando corresponda, conservando el respaldo obligatorio verificado."
+    return "Restauración", "Completar restauración", "Activará el respaldo seleccionado y conservará el respaldo previo cuando sea necesario."
+
+
+def recovery_resources(plan):
+    resources = plan["recursos previstos"]
+    if not resources:
+        return ""
+    parts = ["<h3>Recursos Lovelace</h3>"]
+    if "ruta" in resources:
+        parts.append("<p>" + escape(resources["ruta"]) + "</p>")
+        if plan["recursos no disponibles"]:
+            parts.append('<p class="warning">Core no respondió; el estado actual del recurso no es verificable.</p>')
+        for title, entries in (("Antes de la operación", resources["antes"]),
+                               ("Estado actual", plan["recurso"]),
+                               ("Al completar", resources["después"])):
+            if entries is None:
+                value = "No verificable"
+            elif not entries:
+                value = "Sin recurso registrado"
+            else:
+                value = ", ".join(f"{entry.get('url', '')} ({entry.get('type', entry.get('res_type', ''))})" for entry in entries)
+            parts.append(details({title: value}))
+    elif "recursos encontrados" in resources:
+        parts.append("<p>Recursos detectados para revisión manual:</p><ul>" +
+                     "".join("<li>" + escape(entry.get("url", "")) + "</li>" for entry in resources["recursos encontrados"]) +
+                     "</ul>")
+    elif resources.get("estado", "").startswith("Recursos no comprobados"):
+        parts.append('<p class="warning">' + escape(resources["estado"]) + "</p>")
+    else:
+        return ""
+    return "".join(parts)
+
+
+def recovery_screen(plan, token=None, choice=None):
+    operation, complete_label, complete_effect = recovery_operation(plan)
+    alternatives = {
+        "rollback": ("Restaurar estado anterior", "Restituirá los archivos y recursos anteriores que se puedan verificar. Se conservará la evidencia del incidente."),
+        "complete": (complete_label, complete_effect),
+    }
+    content = ['<section class="recovery"><h2>' + ("Confirmar recuperación" if token else "Revisión de recuperación") + "</h2>",
+               '<div class="summary">' + details({"Componente": plan["componente"], "Operación original": operation,
+                                                  "Instalación actual": plan["estado instalación"],
+                                                  "Copia anterior": plan["estado anterior"], "Respaldo": plan["estado respaldo"]}) + "</div>"]
+    if not plan["opciones"] or "Conflicto:" in plan["detalle"]:
+        content.append('<p class="warning" role="alert">No hay una alternativa segura disponible. Consulta el procedimiento de resolución manual y conserva los datos.</p>')
+    elif "no verificable" in plan["estado respaldo"] or plan["estado respaldo"].startswith("Ausente:"):
+        content.append('<p class="warning" role="alert">El respaldo obligatorio no se puede verificar. Revisa la alternativa disponible.</p>')
+    content.append(recovery_resources(plan))
+    if token:
+        label, effect = alternatives[choice]
+        content.append('<div class="confirmation"><h3>' + escape(label) + "</h3><p>" + escape(effect) +
+                       "</p><p>Comprueba el estado indicado. Solo se ejecutará al confirmar.</p>" +
+                       form({"action": "confirm", "token": token}, "Confirmar recuperación") +
+                       form({"action": "cancel", "token": token}, "Cancelar", link=True) + "</div>")
+    elif plan["opciones"]:
+        content.append("<h3>Alternativas disponibles</h3><div class=\"alternatives\">")
+        for available in plan["opciones"]:
+            label, effect = alternatives[available]
+            content.append('<div class="alternative"><h3>' + escape(label) + "</h3><p>" + escape(effect) + "</p>" +
+                           form({"action": "recovery-review", "choice": available}, label) + "</div>")
+        content.append("</div>")
+    content.append("<details><summary>Detalles técnicos</summary><pre>" +
+                   escape(json.dumps(plan, ensure_ascii=False, indent=2)) + "</pre></details></section>")
+    return page("".join(content), return_token=token)
+
+
 def handle(fields):
     if not secrets.compare_digest(fields.get("csrf", ""), CSRF):
         raise ValueError("Formulario caducado. Abre de nuevo la interfaz.")
@@ -131,19 +209,14 @@ def handle(fields):
         except (ValueError, OSError, RuntimeError) as error:
             return page("<h2>Recuperación pendiente</h2><p>" + escape(error) +
                         "</p><p>Conserva los datos y consulta el procedimiento de resolución manual.</p>")
-        labels = {"rollback": "Restaurar estado anterior", "complete": "Completar operación original"}
-        return page("<h2>Revisión de recuperación</h2><pre>" + escape(json.dumps(plan, ensure_ascii=False, indent=2)) + "</pre>" +
-                    "".join(form({"action": "recovery-review", "choice": choice}, labels[choice]) for choice in plan["opciones"]))
+        return recovery_screen(plan)
     if action == "recovery-review":
         plan = transaction.recovery_review()
         choice = fields["choice"]
         if choice not in plan["opciones"]:
             raise ValueError("La alternativa de recuperación ya no está disponible")
         token = create_pending({"recuperación": plan, "elección": choice})
-        label = "Restaurar estado anterior" if choice == "rollback" else "Completar operación original"
-        return page("<h2>Confirmar recuperación</h2><p>" + label + "</p><pre>" + escape(json.dumps(plan, ensure_ascii=False, indent=2)) + "</pre>" +
-                    form({"action": "confirm", "token": token}, "Confirmar recuperación") +
-                    form({"action": "cancel", "token": token}, "Cancelar", link=True), return_token=token)
+        return recovery_screen(plan, token, choice)
     if action == "inventory":
         message = ops.inventory_report(fields["key"], fields["source"])
     elif action == "diagnostic":

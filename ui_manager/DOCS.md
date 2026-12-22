@@ -31,10 +31,12 @@ La confirmación caduca después de diez minutos, se consume al confirmar o canc
 
 Si se interrumpe el mantenimiento, al iniciar se muestra Operación pendiente. La app conserva el expediente de `/config/ui-manager/operations/pending.json`, los archivos temporales identificados, los respaldos y la evidencia disponible. Mientras la operación está pendiente se bloquean nuevas modificaciones y el diagnóstico que escribe reportes. El inicio solo detecta e informa del estado.
 
-1. Pulsa Revisar recuperación. Comprueba componente, fase, archivos, respaldo y recursos. Si hay diferencias externas, intenta resolverlas conservando los datos observados.
-2. Si las verificaciones permiten recuperar el estado anterior, elige Restaurar estado anterior. Si el staging y respaldo requerido son verificables, también puedes elegir Completar operación original.
+1. Pulsa Revisar recuperación. Comprueba el componente, la operación original y el estado de la instalación, copia anterior, respaldo y recursos Lovelace. Abre Detalles técnicos para consultar el expediente, las huellas y los estados observados. Si hay diferencias externas, conserva los datos y revisa el aviso mostrado.
+2. Si las verificaciones permiten recuperar el estado anterior, elige Restaurar estado anterior. Si es posible completar el trabajo, aparece Completar instalación, Completar actualización, Completar eliminación o Completar restauración, según la operación original. Cada alternativa explica sus consecuencias.
 3. Revisa y confirma el resultado elegido. Cada interrupción adicional exige otra revisión y confirmación. Cancelar y reiniciar invalidan la autorización, no el expediente.
 4. Comprueba el reporte final y los pasos de Core/HACS indicados. Los respaldos relacionados se conservan mientras sean necesarios. La retención se revisa antes de una instalación/actualización y se ejecuta después de su éxito, nunca al migrar o diagnosticar.
+
+Una operación original solo se cierra como completada si su respaldo obligatorio sigue íntegro. Si desaparece o pierde integridad durante el cierre, se mantiene el expediente pendiente. Un reporte que ya se hubiera publicado y coincida exactamente con el expediente se conserva como archivo de evidencia con sufijo `.no-confirmado`. Si el identificador sigue pendiente, el reporte no acredita el éxito. Restaurar el estado anterior verificado puede completarse aun cuando el respaldo nuevo no llegara a publicarse.
 
 El desistimiento, la restauración y el cierre son operaciones explícitas. La recuperación de una tarjeta interrumpida usa los archivos anterior y de respaldo verificados; la restauración ordinaria de tarjetas históricas sigue siendo manual. Las llamadas Lovelace se verifican individualmente. Un timeout se contrasta consultando de nuevo. Core no ofrece una transacción conjunta con el filesystem y puede cambiar recursos concurrentemente; evita otras modificaciones durante la operación.
 

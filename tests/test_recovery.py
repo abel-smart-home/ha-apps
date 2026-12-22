@@ -82,6 +82,138 @@ class RecoveryTests(unittest.TestCase):
         self.assertTrue(tx.status())
         self.assertTrue(tx.backup_valid(tx.read()))
 
+    def removal_ready_to_close(self):
+        record = tx.begin(ops.review("remove", self.item["id"], "compartida"))
+        tx.prepare(record)
+        tx.prepare_backup(record)
+        tx.apply(record)
+        tx.cleanup(record)
+        self.assertFalse(self.path.exists())
+        self.assertTrue(tx.backup_valid(record))
+        return record, tx.role_paths(record)
+
+    def assert_def141_blocked(self, record, paths):
+        with self.assertRaisesRegex(ValueError, "Respaldo obligatorio"):
+            tx.close(record)
+        self.assertTrue(tx.pending_path().exists())
+        self.assertFalse(paths["report"].exists())
+        self.assertNotIn("complete", tx.recovery_review()["opciones"])
+
+    def test_DEF141_01_missing_mandatory_backup_before_close(self):
+        record, paths = self.removal_ready_to_close()
+        fs.remove_verified(paths["backup"], ops.snapshot(paths["backup"]))
+        self.assert_def141_blocked(record, paths)
+
+    def test_DEF141_01_modified_mandatory_backup(self):
+        record, paths = self.removal_ready_to_close()
+        (paths["backup"] / "data.py").write_text("external modification")
+        self.assert_def141_blocked(record, paths)
+        self.assertEqual((paths["backup"] / "data.py").read_text(), "external modification")
+
+    def test_DEF141_01_missing_or_invalid_metadata(self):
+        record, paths = self.removal_ready_to_close()
+        metadata = paths["backup_meta"]
+        original = metadata.read_bytes()
+        metadata.unlink()
+        self.assert_def141_blocked(record, paths)
+        metadata.write_bytes(b"{invalid")
+        self.assert_def141_blocked(record, paths)
+        self.assertEqual(metadata.read_bytes(), b"{invalid")
+        metadata.write_bytes(original)
+        self.assertIn("Resultado: completed", tx.close(record))
+        self.assertFalse(tx.pending_path().exists())
+
+    def test_DEF141_01_backup_lost_after_report_publication(self):
+        record, paths = self.removal_ready_to_close()
+        real = fs.write_atomic
+        def lose_backup(path, data, **kw):
+            real(path, data, **kw)
+            if path == paths["report"]:
+                fs.remove_verified(paths["backup"], ops.snapshot(paths["backup"]))
+        with patch.object(fs, "write_atomic", side_effect=lose_backup):
+            self.assert_def141_blocked(record, paths)
+        evidence = list(paths["report"].parent.glob(f".{paths['report'].name}.*.no-confirmado"))
+        self.assertEqual(len(evidence), 1)
+        self.assertIn("resultado no está confirmado", evidence[0].read_text(encoding="utf-8"))
+
+    def test_DEF141_01_backup_lost_at_closed_checkpoint(self):
+        record, paths = self.removal_ready_to_close()
+        real = fs.write_atomic
+        def lose_backup(path, data, **kw):
+            real(path, data, **kw)
+            if path == tx.pending_path() and json.loads(data)["phase"] == "CLOSED":
+                fs.remove_verified(paths["backup"], ops.snapshot(paths["backup"]))
+        with patch.object(fs, "write_atomic", side_effect=lose_backup):
+            self.assert_def141_blocked(record, paths)
+        self.assertEqual(tx.read()["phase"], "REPORT")
+        self.assertIn("reporte no confirmado conservado", tx.read()["step"])
+
+    def test_DEF141_01_rollback_without_new_backup(self):
+        record = tx.begin(ops.review("remove", self.item["id"], "compartida"))
+        tx.prepare(record)
+        self.assertFalse(tx.backup_valid(record))
+        self.assertFalse(tx.role_paths(record)["backup"].exists())
+        result = self.recover("rollback")
+        self.assertIn("Resultado: rolled_back", result)
+        self.assertEqual(ops.snapshot(self.path), self.original)
+
+    def test_DEF141_01_clean_install_needs_no_prior_backup(self):
+        self.path.rename(self.path.with_name("saved-test-fixture"))
+        item = self.integration_download()
+        result = ops.execute(ops.review("install", item["id"], "compartida"))
+        self.assertIn("Resultado: completed", result)
+        self.assertEqual(ops.calculate_tree_sha256(self.path), item["sha256"])
+        self.assertFalse(tx.pending_path().exists())
+
+    def test_UX141_01_recovery_summary_and_explicit_confirmation(self):
+        self.perform_remove_cut()
+        journal = tx.pending_path().read_bytes()
+        page = web.handle({"action": "recovery", "csrf": web.CSRF})
+        for label in ("Smart Entity Timer", "Eliminación", "Instalación actual", "Copia anterior",
+                      "Publicado y verificado", "Restaurar estado anterior", "Completar eliminación"):
+            self.assertIn(label, page)
+        self.assertIn("<details><summary>Detalles técnicos</summary><pre>", page)
+        self.assertNotIn("<details open", page)
+        self.assertLess(page.index("Alternativas disponibles"), page.index("Detalles técnicos"))
+        confirmation = web.handle({"action": "recovery-review", "choice": "complete", "csrf": web.CSRF})
+        self.assertIn("Completar eliminación", confirmation)
+        self.assertIn("Confirmar recuperación", confirmation)
+        token = next(reversed(web.PENDING))
+        web.handle({"action": "cancel", "token": token, "csrf": web.CSRF})
+        with self.assertRaisesRegex(ValueError, "caducada"):
+            web.confirm(token)
+        self.assertEqual(tx.pending_path().read_bytes(), journal)
+
+    def test_UX141_01_complete_labels_and_technical_details(self):
+        self.perform_remove_cut()
+        plan = tx.recovery_review()
+        for action, installed, expected in (("install", False, "Completar instalación"),
+                                            ("install", True, "Completar actualización"),
+                                            ("remove", True, "Completar eliminación"),
+                                            ("restore", True, "Completar restauración")):
+            with self.subTest(action=action, installed=installed):
+                current = {**plan, "acción": action, "existía instalación": installed}
+                page = web.recovery_screen(current)
+                self.assertIn(expected, page)
+                self.assertIn("<summary>Detalles técnicos</summary>", page)
+        current = {**plan, "opciones": [], "estado respaldo": "Publicado, pero no verificable"}
+        page = web.recovery_screen(current)
+        self.assertIn("No hay una alternativa segura disponible", page)
+        self.assertNotIn('name="choice"', page)
+        self.assertIn("No verificable".casefold(), page.casefold())
+
+    def test_UX141_01_lovelace_resource_and_unavailable_state(self):
+        self.perform_remove_cut()
+        plan = tx.recovery_review()
+        resource = {"id": "fixture", "url": "/local/test.js?<script>", "type": "module"}
+        plan.update({"recursos previstos": {"ruta": "/local/test.js", "antes": [resource], "después": []},
+                     "recurso": None, "recursos no disponibles": True})
+        page = web.recovery_screen(plan)
+        self.assertIn("Recursos Lovelace", page)
+        self.assertIn("Core no respondió", page)
+        self.assertIn("/local/test.js?&lt;script&gt;", page)
+        self.assertNotIn("<script>", page)
+
     def recover(self, choice):
         review = tx.recovery_review()
         self.assertIn(choice, review["opciones"])
