@@ -1,4 +1,4 @@
-name: Publish isolated UI Manager 1.4.1-alpha.1
+name: Recover isolated UI Manager 1.4.1-alpha.1 publication
 
 on:
   push:
@@ -15,174 +15,102 @@ concurrency:
 env:
   CANDIDATE: 2fcdfc8aaf3714fb77843ca2438f0c5dc3b90bd5
   VALIDATION_RUN: '51173012690'
+  BUILD_RUN: '51173824881'
   VERSION: 1.4.1-alpha.1
   IMAGE: ghcr.io/abel-smart-home/smart-home-ui-manager-alpha
   SOURCE: https://github.com/abel-smart-home/ha-apps
   STABLE_REVISION: 21d37f95139d3f69195c92c87e6423f7c33090a3
 
 jobs:
-  gate:
+  publish-verified-artifacts:
     if: github.repository == 'abel-smart-home/ha-apps' && github.ref == 'refs/heads/alpha/ui-manager-1.4.1-publication'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       actions: read
-      packages: read
-    outputs:
-      build_date: ${{ steps.date.outputs.value }}
-    steps:
-      - name: Check out exact candidate
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ env.CANDIDATE }}
-          persist-credentials: false
-      - name: Verify successful candidate CI and publication-only change
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$CANDIDATE"
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VALIDATION_RUN" > validation-run.json
-          jq -e --arg sha "$CANDIDATE" '.head_sha==$sha and .head_branch=="alpha/ui-manager-1.4.1" and .status=="completed" and .conclusion=="success" and .path==".github/workflows/validate-ui-manager-alpha.yaml"' validation-run.json
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VALIDATION_RUN/jobs" > validation-jobs.json
-          jq -e '.jobs | length==2 and all(.[]; .conclusion=="success") and any(.[]; .name=="test-image (amd64, ubuntu-24.04)") and any(.[]; .name=="test-image (aarch64, ubuntu-24.04-arm)")' validation-jobs.json
-          gh api "repos/$GITHUB_REPOSITORY/compare/$CANDIDATE...$GITHUB_SHA" | jq -e '.files | length==1 and .[0].filename==".github/workflows/publish-ui-manager-alpha-141.yaml" and .[0].status=="added"'
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$STABLE_REVISION"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.4.0" --jq .object.sha)" = "$STABLE_REVISION"
-      - name: Verify public stable digests before experimental publication
-        run: |
-          python3 .github/scripts/verify-public-images.py verify \
-            --owner abel-smart-home --image smart-home-ui-manager --version 1.4.0 \
-            --revision "$STABLE_REVISION" --source "$SOURCE" --retries 3 --delay 5 \
-            --output stable-before.json
-      - name: Record fixed build time
-        id: date
-        run: echo "value=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: alpha-publication-gate
-          path: |
-            validation-run.json
-            validation-jobs.json
-            stable-before.json
-          if-no-files-found: error
-          retention-days: 7
-
-  build:
-    needs: gate
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-            machine: x86_64
-            oci_arch: amd64
-          - arch: aarch64
-            runner: ubuntu-24.04-arm
-            machine: aarch64
-            oci_arch: arm64
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ env.CANDIDATE }}
-          persist-credentials: false
-      - name: Build and test native architecture
-        env:
-          ARCH: ${{ matrix.arch }}
-          MACHINE: ${{ matrix.machine }}
-          OCI_ARCH: ${{ matrix.oci_arch }}
-          BUILD_DATE: ${{ needs.gate.outputs.build_date }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$CANDIDATE"
-          test "$(uname -m)" = "$MACHINE"
-          ref="$IMAGE:$VERSION-$ARCH"
-          docker build --build-arg "BUILD_ARCH=$ARCH" \
-            --build-arg "BUILD_REVISION=$CANDIDATE" \
-            --build-arg "BUILD_DATE=$BUILD_DATE" \
-            --build-arg "BUILD_SOURCE=$SOURCE" \
-            --build-arg "BUILD_IMAGE=$IMAGE:$VERSION" \
-            --build-arg BUILD_PREBUILT=true \
-            --label 'io.hass.name=Smart Home UI Manager Alpha (laboratorio)' \
-            --label 'org.opencontainers.image.title=Smart Home UI Manager Alpha (laboratorio)' \
-            -t "$ref" ui_manager
-          test "$(docker image inspect "$ref" --format '{{.Architecture}}')" = "$OCI_ARCH"
-          docker run --rm --entrypoint python3 -e PYTHONDONTWRITEBYTECODE=1 \
-            -v "$PWD:/source:ro" -w /source "$ref" -m unittest discover -s tests -v
-          docker run --rm --entrypoint python3 "$ref" /component_manager.py --validate-only /components.json
-          docker run --rm --entrypoint python3 -v "$PWD/ui_manager:/source:ro" "$ref" -c \
-            'from pathlib import Path; import hashlib, operations, platform, transaction, web; files=list(Path("/source").glob("*.py")); assert all(hashlib.sha256(p.read_bytes()).digest()==hashlib.sha256((Path("/")/p.name).read_bytes()).digest() for p in files); assert len(operations.catalog())==6 and not web.PENDING; print("Native runtime",platform.machine(),"verified modules",len(files))'
-          docker image inspect "$ref" > "metadata-$ARCH.json"
-          docker save "$ref" | gzip -1 > "alpha-$ARCH.tar.gz"
-          sha256sum "alpha-$ARCH.tar.gz" > "alpha-$ARCH.tar.gz.sha256"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: alpha-image-${{ matrix.arch }}
-          path: |
-            alpha-${{ matrix.arch }}.tar.gz
-            alpha-${{ matrix.arch }}.tar.gz.sha256
-            metadata-${{ matrix.arch }}.json
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-
-  publish:
-    needs: [gate, build]
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
       packages: write
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ env.CANDIDATE }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: alpha-image-*
-          path: images
-          merge-multiple: true
-      - uses: actions/download-artifact@v4
-        with:
-          name: alpha-publication-gate
-          path: gate
-      - name: Validate images and prevent overwrite
+      - name: Confirm candidate, successful native build jobs and stable reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VALIDATION_RUN" | jq -e --arg sha "$CANDIDATE" '.head_sha==$sha and .conclusion=="success"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN/attempts/1/jobs" > original-jobs.json
+          jq -e '.jobs | any(.[]; .name=="gate" and .conclusion=="success") and any(.[]; .name=="build (amd64, ubuntu-24.04, x86_64, amd64)" and .conclusion=="success") and any(.[]; .name=="build (aarch64, ubuntu-24.04-arm, aarch64, arm64)" and .conclusion=="success")' original-jobs.json
+          gh api "repos/$GITHUB_REPOSITORY/compare/$CANDIDATE...$GITHUB_SHA" | jq -e '.files | length==1 and .[0].filename==".github/workflows/publish-ui-manager-alpha-141.yaml"'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$STABLE_REVISION"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.4.0" --jq .object.sha)" = "$STABLE_REVISION"
+      - name: Download the exact successful build artifacts by ID and SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir images gate
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17596820570/zip" > amd64.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17594338764/zip" > aarch64.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17595934035/zip" > gate.zip
+          echo 'e1df36d18be4f423d1beeb58a4af459be0a7154797cec395f0ea7d27040fa140  amd64.zip' | sha256sum -c -
+          echo '491a84a4e19bf751efe1fe5d4e1435a9d35eea0acee0397d97582c5f101335c8  aarch64.zip' | sha256sum -c -
+          echo '98f2dc9ff568ff4d0d040abfeed03836ed02b1dff29572075141b18a462c4860  gate.zip' | sha256sum -c -
+          unzip -q amd64.zip -d images
+          unzip -q aarch64.zip -d images
+          unzip -q gate.zip -d gate
+          cd images
+          for arch in amd64 aarch64; do
+            sha256sum -c "alpha-$arch.tar.gz.sha256"
+            gzip -dc "alpha-$arch.tar.gz" > "alpha-$arch.tar"
+            docker load -i "alpha-$arch.tar"
+            ref="$IMAGE:$VERSION-$arch"
+            test "$(docker image inspect "$ref" --format '{{.Id}}')" = "$(jq -r '.[0].Id' "metadata-$arch.json")"
+            test "$(docker image inspect "$ref" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$CANDIDATE"
+            test "$(docker image inspect "$ref" --format '{{index .Config.Labels "io.hass.arch"}}')" = "$arch"
+          done
+      - name: Prevent overwriting an existing package
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test "$IMAGE" = ghcr.io/abel-smart-home/smart-home-ui-manager-alpha
           test "$VERSION" = 1.4.1-alpha.1
-          # Refuse to overwrite an existing package version, including a partial previous run.
           status=$(curl -sS -o package-state.json -w '%{http_code}' \
             -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
             'https://api.github.com/orgs/abel-smart-home/packages/container/smart-home-ui-manager-alpha')
           test "$status" = 404 || { echo "Package already exists or cannot be verified (HTTP $status)"; exit 1; }
-          cd images
-          for arch in amd64 aarch64; do
-            sha256sum -c "alpha-$arch.tar.gz.sha256"
-            gzip -dc "alpha-$arch.tar.gz" | docker load
-            ref="$IMAGE:$VERSION-$arch"
-            test "$(docker image inspect "$ref" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$CANDIDATE"
-            test "$(docker image inspect "$ref" --format '{{index .Config.Labels "io.hass.arch"}}')" = "$arch"
-          done
-      - name: Publish only experimental version tags
+      - name: Publish the verified images through the alternate registry client
         env:
           GHCR_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update -q
+            sudo apt-get install -y skopeo
+          fi
+          skopeo --version
+          export DOCKER_CONFIG="$RUNNER_TEMP/alpha-docker"
+          mkdir -p "$DOCKER_CONFIG"
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE:$VERSION-amd64"
-          docker push "$IMAGE:$VERSION-aarch64"
+          for arch in amd64 aarch64; do
+            ref="$IMAGE:$VERSION-$arch"
+            skopeo copy --retry-times 5 --dest-authfile "$DOCKER_CONFIG/config.json" \
+              "docker-archive:images/alpha-$arch.tar" "docker://$ref"
+            skopeo inspect --authfile "$DOCKER_CONFIG/config.json" --raw "docker://$ref" > "manifest-$arch.json"
+            expected=$(jq -r '.[0].Id' "images/metadata-$arch.json")
+            test "$(jq -r .config.digest "manifest-$arch.json")" = "$expected"
+            skopeo inspect --authfile "$DOCKER_CONFIG/config.json" --format '{{.Digest}}' "docker://$ref" > "digest-$arch.txt"
+          done
           docker buildx imagetools create --tag "$IMAGE:$VERSION" \
-            "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-aarch64"
+            "$IMAGE@$(cat digest-amd64.txt)" "$IMAGE@$(cat digest-aarch64.txt)"
           docker buildx imagetools inspect "$IMAGE:$VERSION" | tee alpha-manifest.txt
           docker buildx imagetools inspect --raw "$IMAGE:$VERSION" > alpha-manifest.json
           jq -e '[.manifests[] | .platform | .os + "/" + .architecture] | sort == ["linux/amd64", "linux/arm64"]' alpha-manifest.json
-          docker logout ghcr.io
-      - name: Verify stable digests remain identical
+      - name: Confirm stable publication remains identical
         run: |
           set -euo pipefail
           python3 .github/scripts/verify-public-images.py verify \
@@ -205,6 +133,11 @@ jobs:
           path: |
             alpha-manifest.txt
             alpha-manifest.json
+            manifest-amd64.json
+            manifest-aarch64.json
+            digest-amd64.txt
+            digest-aarch64.txt
             stable-after.json
+            original-jobs.json
           if-no-files-found: error
           retention-days: 30
