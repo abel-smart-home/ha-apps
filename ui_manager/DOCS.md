@@ -10,6 +10,8 @@ Si la depuración queda pendiente, revisa la configuración y conserva los valor
 
 Administra únicamente los seis componentes conocidos del catálogo: Mini Graph Card, Mushroom, Modern Circular Gauge, SonoffLAN, Spook y Smart Entity Timer (incluida su tarjeta dentro de la integración).
 
+El catálogo candidato 2026.12.28-1 fija Mini Graph Card 0.14.1, Mushroom 5.5.1 y Modern Circular Gauge 0.15.2. Mushroom requiere Core 2026.9.0 o posterior. UI Manager descarga el `mushroom.js` autónomo de la instalación manual. Marketplace dispone de un ZIP con módulos separados, por lo que su `mushroom.js` puede tener una huella distinta aunque la versión sea la misma. El inventario compara bytes y el catálogo mantiene separadas las rutas.
+
 ## Instalar o actualizar el complemento oficial
 
 1. En HAOS abre Ajustes > Complementos > Tienda de complementos. En el menú de tres puntos, pulsa Repositorios y añade `https://github.com/abel-smart-home/ha-apps` si aún no está agregado.

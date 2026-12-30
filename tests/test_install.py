@@ -34,7 +34,25 @@ class InstallTests(unittest.TestCase):
                 current[:] = [{**row, "id": "test-id"} for row in desired]
                 return list(current)
 
-            with patch.object(ops, "ROOT", root), patch.object(manager, "download", side_effect=fake_download),                     patch.object(ops, "run_script", return_value=(0, "ok")),                     patch.object(ops.preferences, "effective", return_value=ops.preferences.DEFAULTS),                     patch.object(ops, "resource_review", side_effect=lambda *_: {"recursos encontrados": list(current)}),                     patch.object(resources, "current", side_effect=lambda *_: list(current)),                     patch.object(resources, "change_verified", side_effect=change):
+            with (
+                patch.object(ops, "ROOT", root),
+                patch.object(manager, "download", side_effect=fake_download),
+                patch.object(ops, "run_script", return_value=(0, "ok")),
+                patch.object(ops.preferences, "effective", return_value=ops.preferences.DEFAULTS),
+                patch.object(ops, "resource_review", side_effect=lambda *_: {"recursos encontrados": list(current)}),
+                patch.object(resources, "current", side_effect=lambda *_: list(current)),
+                patch.object(resources, "change_verified", side_effect=change),
+                patch("compatibility_utils.fetch_home_assistant_version", return_value="2026.9.0") as core_version,
+            ):
+                core_version.return_value = "2026.8.9"
+                with patch.object(manager, "download") as download:
+                    with self.assertRaisesRegex(ValueError, r"requiere Core 2026\.9\.0"):
+                        ops.execute(ops.review("install", "mushroom", "ui_manager"))
+                    download.assert_not_called()
+                self.assertEqual(path.read_bytes(), b"previous")
+                self.assertEqual(current, [])
+                ops.transaction.recover(ops.transaction.recovery_review(), "rollback")
+                core_version.return_value = "2026.9.0"
                 with self.assertRaisesRegex(ValueError, "Huella de descarga"):
                     ops.execute(ops.review("install", "mushroom", "ui_manager"))
                 self.assertEqual(path.read_bytes(), b"previous")

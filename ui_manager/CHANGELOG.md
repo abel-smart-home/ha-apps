@@ -1,5 +1,9 @@
 # Changelog
 
+## Candidato de consolidación 1.4.1
+
+- Catálogo 2026.12.28-1 con Mini Graph Card 0.14.1, Mushroom 5.5.1 (Core 2026.9.0 o posterior) y Modern Circular Gauge 0.15.2.
+
 ## 1.4.1-alpha.1
 
 - Migración condicionada de preferencias de espacio y retención mediante la API propia de Supervisor; las opciones antiguas de tareas no se reactivan.
