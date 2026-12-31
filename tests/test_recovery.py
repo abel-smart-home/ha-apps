@@ -531,7 +531,7 @@ class RecoveryTests(unittest.TestCase):
     def test_R29_report_capacity_reserved_before_mutation(self):
         references = {"posibles referencias": [
             "/config/.storage/lovelace." + str(i).zfill(5) + "a" * 180
-            for i in range(800)
+            for i in range(1300)
         ]}
         with patch.object(ops, "reference_review", return_value=references):
             plan = ops.review("remove", self.item["id"], "compartida")
@@ -540,6 +540,58 @@ class RecoveryTests(unittest.TestCase):
         self.assertFalse(tx.pending_path().exists())
         self.assertEqual(ops.snapshot(self.path), self.original)
         self.assertEqual(list(ops.available_backups(self.item)), [])
+
+    def test_large_spook_journal_preserves_complete_snapshots(self):
+        item = ops.component("spook")
+        path = ops.known_paths(item)["compartida"]
+        path.mkdir()
+        (path / "manifest.json").write_text('{"domain":"spook","version":"6.2.1"}')
+        plan = ops.review("remove", "spook", "compartida")
+        snapshot = [[".", "dir", 0, "", 0o755]] + [
+            [f"studio/editor/static/{index:04d}.js", "file", 1, "a" * 64, 0o644]
+            for index in range(3500)
+        ]
+        plan["archivos actuales"] = snapshot
+        record = tx.begin(plan)
+        record["backup_manifest"] = snapshot
+        tx.write(record, "respaldo previsto")
+        self.assertGreater(tx.pending_path().stat().st_size, 256 * 1024)
+        restored = tx.read()
+        self.assertEqual(restored["plan"]["archivos actuales"], snapshot)
+        self.assertEqual(restored["backup_manifest"], snapshot)
+        journal = tx.pending_path().read_bytes() + b" "
+        tx.pending_path().write_bytes(journal)
+        with self.assertRaisesRegex(ValueError, "persistido cambió"):
+            tx.write(restored, "actualizar")
+        self.assertEqual(tx.pending_path().read_bytes(), journal)
+
+    def test_previous_alpha_card_journal_uses_reviewed_catalog_version(self):
+        item = ops.component("mushroom")
+        previous = dict(
+            item, version="5.4.0",
+            url="https://github.com/piitaya/lovelace-mushroom/releases/download/v5.4.0/mushroom.js",
+            sha256="f8bf43b55625bdd9214c79436c337901349fe5cac247b53a87d183165b65c680",
+        )
+        del previous["min_home_assistant"]
+        plan = ops.review("install", "mushroom", "ui_manager")
+        plan["catálogo"] = ops.fingerprint(previous)
+        tx.begin(plan)
+        record = tx.read()
+        self.assertEqual(tx.resource_plan(record)[2][0]["url"], previous["resource_url"] + "?v=5.4.0")
+        review = tx.recovery_review()
+        self.assertEqual(review["opciones"], ["rollback"])
+        self.assertIn("Resultado: rolled_back", tx.recover(review, "rollback"))
+        self.assertIsNone(tx.status())
+
+    def test_unknown_catalog_journal_is_preserved(self):
+        plan = ops.review("remove", self.item["id"], "compartida")
+        plan["catálogo"] = "0" * 64
+        tx.begin(plan)
+        journal = tx.pending_path().read_bytes()
+        with self.assertRaisesRegex(ValueError, "Expediente pendiente no verificable"):
+            tx.read()
+        self.assertTrue(tx.status())
+        self.assertEqual(tx.pending_path().read_bytes(), journal)
 
     def test_C02_changed_origin_before_copy(self):
         real = fs.copy_verified

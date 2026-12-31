@@ -191,7 +191,7 @@ def read_file(path, maximum):
             info = os.fstat(stream.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > maximum:
                 raise ValueError(f"Archivo de estado no válido: {path}")
-            content = stream.read(maximum + 1)
+            content = stream.read(info.st_size + 1)
             after = os.fstat(stream.fileno())
             if len(content) != info.st_size or (identity(after), after.st_mtime_ns, after.st_ctime_ns) != (identity(info), info.st_mtime_ns, info.st_ctime_ns):
                 raise ValueError(f"Archivo de estado modificado: {path}")

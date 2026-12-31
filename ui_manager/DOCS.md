@@ -1,8 +1,6 @@
-# Smart Home UI Manager 1.4.0
+# Smart Home UI Manager 1.4.1
 
-> Rama de laboratorio 1.4.1-alpha.1. Las instrucciones de instalación pública que figuran abajo corresponden a la estable 1.4.0. Las pruebas de actualización de la alpha requieren una VM independiente y la misma identidad local durante cada transición.
-
-## Preferencias en la alpha
+## Preferencias
 
 En Configuración del complemento se muestran únicamente el espacio libre mínimo (200 MB por defecto, 50–5000) y el límite de respaldos de integración (5 por defecto, 1–20). Al actualizar desde 1.2.0, 1.3.0 o 1.4.0 con opciones antiguas persistidas, el esquema recupera las preferencias numéricas. El inicio manual consulta las opciones propias en Supervisor y retira las claves históricas reconocidas solo si los valores son válidos, coinciden con el fichero efectivo y la configuración se vuelve a verificar. No ejecuta tareas ni elimina respaldos durante este proceso.
 
@@ -10,12 +8,14 @@ Si la depuración queda pendiente, revisa la configuración y conserva los valor
 
 Administra únicamente los seis componentes conocidos del catálogo: Mini Graph Card, Mushroom, Modern Circular Gauge, SonoffLAN, Spook y Smart Entity Timer (incluida su tarjeta dentro de la integración).
 
-El catálogo candidato 2026.12.28-1 fija Mini Graph Card 0.14.1, Mushroom 5.5.1 y Modern Circular Gauge 0.15.2. Mushroom requiere Core 2026.9.0 o posterior. UI Manager descarga el `mushroom.js` autónomo de la instalación manual. Marketplace dispone de un ZIP con módulos separados, por lo que su `mushroom.js` puede tener una huella distinta aunque la versión sea la misma. El inventario compara bytes y el catálogo mantiene separadas las rutas.
+El catálogo fija Mini Graph Card 0.14.1, Mushroom 5.5.1, Modern Circular Gauge 0.15.2, SonoffLAN 3.13.3, Spook 6.2.1 y Smart Entity Timer 1.0.3. Mushroom requiere Core 2026.9.0 o posterior. UI Manager descarga el `mushroom.js` autónomo de la instalación manual. Marketplace dispone de un ZIP con módulos separados, por lo que su `mushroom.js` puede tener una huella distinta aunque la versión sea la misma. El inventario compara bytes y el catálogo mantiene separadas las rutas.
+
+Spook 6.2.1 requiere Core 2026.12.1 o posterior. Tras agregar o actualizar sus archivos, reinicia Core. En una instalación nueva, añade Spook desde Ajustes > Dispositivos y servicios. En una actualización se conserva la entrada existente. Revisa en la documentación de Spook los cambios de descubrimiento y de herramientas de IA al pasar desde la versión 5. [Guía oficial de actualización](https://spook.boo/updating#from-spook-5-to-6)
 
 ## Instalar o actualizar el complemento oficial
 
 1. En HAOS abre Ajustes > Complementos > Tienda de complementos. En el menú de tres puntos, pulsa Repositorios y añade `https://github.com/abel-smart-home/ha-apps` si aún no está agregado.
-2. Busca Smart Home UI Manager, instala la versión 1.4.0 o pulsa Actualizar si ya tienes 1.3.0. Conserva el complemento oficial instalado y su slug `ui_manager`. Supervisor descarga la imagen para amd64 o aarch64; no requiere compilación local.
+2. Busca Smart Home UI Manager, instala la versión 1.4.1 o pulsa Actualizar si ya tienes 1.4.0 o 1.3.0. Supervisor conserva el complemento oficial `ui_manager` y descarga la imagen para amd64 o aarch64.
 3. Inicia y pulsa Abrir interfaz web. Ingress utiliza la autenticación de Home Assistant y está reservado a administradores.
 4. Iniciar, reiniciar, instalar o actualizar la aplicación nunca desencadena mantenimiento. Las opciones persistentes de acción de 1.3.0 se ignoran. Las preferencias numéricas anteriores de espacio mínimo y retención de respaldos se respetan si siguen disponibles (valores predeterminados de 200 MB y 5 respaldos).
 
@@ -29,9 +29,11 @@ Pulsa Revisar instalación / actualización en la copia UI Manager o compartida.
 
 La confirmación caduca después de diez minutos, se consume al confirmar o cancelar y queda invalidada al reiniciar la aplicación. Cancelar y Volver a los componentes invalidan la revisión. Si el estado cambia antes de confirmar, vuelve a revisar.
 
-## Operación interrumpida en la alpha
+## Operación interrumpida
 
 Si se interrumpe el mantenimiento, al iniciar se muestra Operación pendiente. La app conserva el expediente de `/config/ui-manager/operations/pending.json`, los archivos temporales identificados, los respaldos y la evidencia disponible. Mientras la operación está pendiente se bloquean nuevas modificaciones y el diagnóstico que escribe reportes. El inicio solo detecta e informa del estado.
+
+La escritura del expediente es atómica y mantiene las huellas completas, con un límite de 8 MiB. Los informes y metadatos de respaldo conservan su límite de 256 KiB. La recuperación puede leer los expedientes de las revisiones previas con su catálogo conocido e identidad verificada. Termina o revierte cualquier operación pendiente antes de bajar de versión.
 
 1. Pulsa Revisar recuperación. Comprueba el componente, la operación original y el estado de la instalación, copia anterior, respaldo y recursos Lovelace. Abre Detalles técnicos para consultar el expediente, las huellas y los estados observados. Si hay diferencias externas, conserva los datos y revisa el aviso mostrado.
 2. Si las verificaciones permiten recuperar el estado anterior, elige Restaurar estado anterior. Si es posible completar el trabajo, aparece Completar instalación, Completar actualización, Completar eliminación o Completar restauración, según la operación original. Cada alternativa explica sus consecuencias.
@@ -54,7 +56,7 @@ En caso de que la resolución administrativa haya restituido archivos verificabl
 
 ### Coexistencia en laboratorio
 
-La alpha usa `/config/ui-manager/operations`, los respaldos, reportes y las rutas de componentes compartidos de `/config`. Instálala solo en el laboratorio, con identidad experimental independiente cuando se prueba como complemento local. Nunca ejecutes mantenimiento simultáneo desde la 1.4.0 y la alpha. 1.4.0 desconoce el expediente nuevo; comprueba que no hay pendientes antes de retirar la alpha o descender de versión. Los campos de Configuración de la alpha independiente son propios de su slug; para probar actualización real del Supervisor conserva el mismo slug en una VM dedicada. La protección de UI Manager es cooperante y los escritores externos de HACS/Core no participan en su bloqueo. Se detectan cambios observados y se evita sobrescribir un destino aparecido inesperadamente; las ventanas de concurrencia del sistema y de las API siguen existiendo.
+Para probar una actualización de Supervisor, conserva el mismo slug en una VM dedicada. Una instalación local con otro slug tiene preferencias propias y puede compartir los respaldos, reportes y componentes de `/config`. Detén las demás copias del complemento antes de ejecutar mantenimiento. El bloqueo de UI Manager es cooperante. HACS y Core pueden hacer cambios concurrentes, por lo que el complemento vuelve a verificar los estados observados antes de actuar.
 
 ## Laboratorio e inventario SHA-256
 
@@ -93,9 +95,9 @@ El complemento utiliza /config/www, /config/custom_components y /config/ui-manag
 
 ## Retirar la alpha y migrar
 
-1. Haz una copia de seguridad de la configuración de HAOS.
+1. Haz una copia de seguridad de la configuración de HAOS y resuelve cualquier operación pendiente desde la alpha.
 2. Detén y desinstala únicamente Smart Home UI Manager ALPHA (slug local `ui_manager_alpha`). Elimina la carpeta `/addons/ui_manager_alpha` si ya no la necesitas. No elimines /config/ui-manager.
-3. Actualiza el complemento oficial Smart Home UI Manager desde 1.3.0 a 1.4.0, o instálalo desde el repositorio oficial.
+3. Actualiza el complemento oficial Smart Home UI Manager a 1.4.1, o instálalo desde el repositorio oficial.
 4. Inicia el complemento y abre su interfaz. Comprueba las versiones y rutas antes de ejecutar ninguna operación.
 
 Los archivos compartidos permanecen disponibles, incluidos los respaldos de integraciones y los reportes/respaldos de tarjetas históricos de /config/ui-manager/alpha-reports y /config/ui-manager/alpha-card-backups. Se conservan sin renombrarse ni moverse.

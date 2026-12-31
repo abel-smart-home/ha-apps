@@ -55,7 +55,7 @@ class MigrationTests(unittest.TestCase):
 
     def test_official_identity_and_inert_entrypoint(self):
         config = (APP / "config.yaml").read_text(encoding="utf-8")
-        for text in ('slug: ui_manager', 'version: "1.4.1-alpha.1"', 'stage: experimental',
+        for text in ('slug: ui_manager', 'version: "1.4.1"', 'stage: stable',
                      'image: ghcr.io/abel-smart-home/smart-home-ui-manager',
                      'boot: manual_only', 'ingress: true', 'path: /config', 'schema:',
                      '  minimum_free_space_mb: int(50,5000)', '  max_integration_backups: int(1,20)'):

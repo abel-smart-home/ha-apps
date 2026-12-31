@@ -14,10 +14,39 @@ from pathlib import Path, PurePosixPath
 import durable as fs
 
 
-MAX_RECORD = 256 * 1024
+MAX_RECORD = 8 * 1024 * 1024
+MAX_AUXILIARY_FILE = 256 * 1024
 REPORT_FIXED_RESERVE = 16 * 1024
 UUID = re.compile(r"[0-9a-f]{32}\Z")
 SHA = re.compile(r"[0-9a-f]{64}\Z")
+
+# The alpha and catalog candidate used these entries. Their paths and resource
+# types are identical to the current catalog. They are only used to recover
+# a verified pending operation, and are never offered for a new install.
+PREVIOUS_RELEASES = {
+    "mini_graph_card": ("0.13.0", "4d8b986f3cd693c0f7771d2f5574008bc39c45ecb450aec067906150be2dfabd", None),
+    "mushroom": ("5.4.0", "f8bf43b55625bdd9214c79436c337901349fe5cac247b53a87d183165b65c680", None),
+    "modern_circular_gauge": ("0.14.1", "14c9165e1204d061ff5143283106b7daa5536c69c63e2047b876060c7ca8943e", None),
+    "spook": ("5.0.0", "7da7fb098063940902afbacc1a206eb85a70e94339575e5eaf036b371c05b29a", "2026.3.0"),
+}
+
+
+def recorded_component(plan):
+    item = ops().component(plan["id"])
+    if plan["catálogo"] == ops().fingerprint(item):
+        return item
+    previous = PREVIOUS_RELEASES.get(item["id"])
+    if previous is not None:
+        version, digest, minimum = previous
+        historical = dict(item, version=version, sha256=digest,
+                          url=item["url"].replace(f"/v{item['version']}/", f"/v{version}/"))
+        if minimum is None:
+            historical.pop("min_home_assistant", None)
+        else:
+            historical["min_home_assistant"] = minimum
+        if plan["catálogo"] == ops().fingerprint(historical):
+            return historical
+    raise ValueError("El catálogo del expediente no corresponde")
 
 
 def valid_manifest(value):
@@ -96,12 +125,11 @@ def read():
         payload = fs.read_file(path, MAX_RECORD)
         record = json.loads(payload)
         plan = record["plan"]
-        item = ops().component(plan["id"])
+        item = recorded_component(plan)
         if (record["schema"] != 1 or not UUID.fullmatch(record["id"])
                 or type(record["revision"]) is not int or record["revision"] < 1
                 or plan["acción"] not in {"install", "remove", "restore"}
-                or str(ops().known_paths(item)[plan["copia"]]) != plan["ruta"]
-                or plan["catálogo"] != ops().fingerprint(item)):
+                or str(ops().known_paths(item)[plan["copia"]]) != plan["ruta"]):
             raise ValueError("identidad o catálogo no corresponden")
         required = {"phase", "step", "created", "backup_name", "backup_manifest", "backup_metadata",
                     "desired", "prepared", "backup_ready", "applied", "resource_after", "resource_started",
@@ -137,7 +165,7 @@ def read():
             raise ValueError("identidad de respaldo inválida")
         record["_loaded_digest"] = hashlib.sha256(payload).hexdigest()
         return record
-    except (KeyError, TypeError, ValueError, OSError, StopIteration, AttributeError) as error:
+    except (KeyError, TypeError, ValueError, OSError, StopIteration, AttributeError, RecursionError) as error:
         raise ValueError("Expediente pendiente no verificable; conserva el registro para revisión manual.") from error
 
 
@@ -162,7 +190,8 @@ def write(record, step, phase=None):
         record["phase"] = phase
     record["step"] = step
     payload = json.dumps({key: value for key, value in record.items() if key != "_loaded_digest"}, ensure_ascii=False, sort_keys=True).encode("utf-8")
-    if len(payload) + completion_reserve(record) > MAX_RECORD:
+    reserve = completion_reserve(record)
+    if reserve > MAX_AUXILIARY_FILE or len(payload) + reserve > MAX_RECORD:
         raise ValueError("El expediente supera su capacidad; no se ejecutó el siguiente efecto.")
     fs.write_atomic(pending_path(), payload, replace=record["revision"] > 1)
     record["_loaded_digest"] = hashlib.sha256(payload).hexdigest()
@@ -392,7 +421,7 @@ def backup_valid(record):
         return False
     if "backup_meta" in paths:
         try:
-            return fs.read_file(paths["backup_meta"], MAX_RECORD) == record["backup_metadata"].encode()
+            return fs.read_file(paths["backup_meta"], MAX_AUXILIARY_FILE) == record["backup_metadata"].encode()
         except (OSError, ValueError):
             return False
     return True
@@ -402,7 +431,7 @@ def prepare_backup(record):
     if not record["backup_name"]:
         return
     plan = record["plan"]
-    item = ops().component(plan["id"])
+    item = recorded_component(plan)
     paths = role_paths(record)
     before = plan["archivos actuales"]
     if backup_valid(record):
@@ -481,7 +510,7 @@ def apply_slot(record, key, paths):
 def resource_plan(record):
     import register_resource as resources
     plan = record["plan"]
-    item = ops().component(plan["id"])
+    item = recorded_component(plan)
     if item["type"] != "frontend" or plan["copia"] != "ui_manager":
         return None
     raw = plan.get("recursos", {}).get("recursos encontrados")
@@ -771,7 +800,7 @@ def check_close_backup(record, paths):
     report = paths["report"]
     observed = snapshot(report)
     content = record["report_content"]
-    if observed is not None and content is not None and fs.read_file(report, MAX_RECORD) == content.encode():
+    if observed is not None and content is not None and fs.read_file(report, MAX_AUXILIARY_FILE) == content.encode():
         if snapshot(report) == observed:
             unconfirmed = ops().safe_path(report.with_name(f".{report.name}.{uuid.uuid4().hex}.no-confirmado"))
             intent(record, "conservar reporte no confirmado " + unconfirmed.name, "REPORT")
@@ -802,10 +831,12 @@ def close(record):
     if record["report_content"] is None:
         record["report_content"] = report_text(record)
     content = record["report_content"].encode()
+    if len(content) > MAX_AUXILIARY_FILE:
+        raise ValueError("El reporte supera su capacidad; se conserva el expediente")
     intent(record, "publicar reporte", "REPORT")
     if snapshot(path) is None:
         fs.write_atomic(path, content)
-    if fs.read_file(path, MAX_RECORD) != content:
+    if fs.read_file(path, MAX_AUXILIARY_FILE) != content:
         raise ValueError("Reporte no verificable; conserva el expediente")
     check_close_backup(record, paths)
     write(record, "reporte verificado", "CLOSED")

@@ -1,11 +1,11 @@
 FROM ghcr.io/home-assistant/base:latest
 
 ARG BUILD_ARCH="unknown"
-ARG BUILD_VERSION="1.4.1-alpha.1"
+ARG BUILD_VERSION="1.4.1"
 ARG BUILD_REVISION="unknown"
 ARG BUILD_DATE="unknown"
 ARG BUILD_SOURCE="https://github.com/abel-smart-home/ha-apps"
-ARG BUILD_IMAGE="local/ui_manager:1.4.1-alpha.1"
+ARG BUILD_IMAGE="local/ui_manager:1.4.1"
 ARG BUILD_PREBUILT="false"
 
 ENV \

@@ -1,6 +1,6 @@
 # Smart Home UI Manager
 
-Versión estable 1.4.0 para Home Assistant OS.
+Versión estable 1.4.1 para Home Assistant OS.
 
 Instala, actualiza, consulta e inventaría seis componentes conocidos desde su catálogo aprobado. Ofrece eliminación y restauración con revisión y confirmación, mediante una interfaz integrada en Home Assistant.
 
@@ -13,7 +13,7 @@ El complemento comienza en espera. Cada intervención necesita una acción expl�
 
 Añade el repositorio [Abel Smart Home Apps](https://github.com/abel-smart-home/ha-apps) a la tienda de complementos de HAOS, instala Smart Home UI Manager, inícialo y pulsa Abrir interfaz web.
 
-Si ya tienes 1.3.0, pulsa Actualizar en el complemento oficial. Conserva su identidad, `ui_manager`, su catálogo y las rutas de /config. Si utilizaste la alpha, detén y desinstala exclusivamente aquella aplicación local antes de utilizar la versión oficial.
+Si ya tienes 1.4.0 o 1.3.0, pulsa Actualizar en el complemento oficial `ui_manager`. Los componentes, respaldos y reportes permanecen en sus rutas de `/config`. Si utilizaste la alpha, comprueba sus operaciones pendientes y retira la copia local antes de iniciar la versión oficial.
 
 Consulta [la documentación completa](ui_manager/DOCS.md) para todos los procedimientos y [la validación de laboratorio](ui_manager/VALIDACION.md) para conocer la evidencia del candidato.
 

@@ -1,6 +1,6 @@
 name: Smart Home UI Manager
 description: Consulta y mantenimiento explícito de los componentes del catálogo
-version: "1.4.1-alpha.1"
+version: "1.4.1"
 slug: ui_manager
 url: https://github.com/abel-smart-home/ha-apps
 image: ghcr.io/abel-smart-home/smart-home-ui-manager
@@ -10,7 +10,7 @@ arch:
   - amd64
 startup: application
 boot: manual_only
-stage: experimental
+stage: stable
 homeassistant_api: true
 ingress: true
 ingress_port: 8099

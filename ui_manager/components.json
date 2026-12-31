@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "catalog_version": "2026.12.28-1",
+  "catalog_version": "2026.12.30-1",
   "components": [
     {
       "id": "mini_graph_card",
@@ -59,12 +59,12 @@
       "name": "Spook",
       "option": "spook",
       "type": "integration",
-      "version": "5.0.0",
-      "url": "https://github.com/frenck/spook/releases/download/v5.0.0/spook.zip",
-      "sha256": "7da7fb098063940902afbacc1a206eb85a70e94339575e5eaf036b371c05b29a",
+      "version": "6.2.1",
+      "url": "https://github.com/frenck/spook/releases/download/v6.2.1/spook.zip",
+      "sha256": "f8dcbc7fb47c8667c2e10c27a4e3a2172a6e7f736343a53558bbde275fac8a51",
       "integration_id": "spook",
       "source_folder": "spook",
-      "min_home_assistant": "2026.3.0"
+      "min_home_assistant": "2026.12.1"
     },
     {
       "id": "smart_entity_timer",
