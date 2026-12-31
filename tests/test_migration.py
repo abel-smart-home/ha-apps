@@ -1,4 +1,5 @@
 import json
+import os
 import runpy
 import sys
 import tempfile
@@ -10,6 +11,7 @@ APP = Path(__file__).resolve().parents[1] / "ui_manager"
 sys.path.insert(0, str(APP))
 import operations as ops
 import preferences
+import web
 
 
 class MigrationTests(unittest.TestCase):
@@ -63,6 +65,8 @@ class MigrationTests(unittest.TestCase):
         script = (APP / "run.sh").read_text(encoding="utf-8")
         self.assertIn("exec python3 /web.py", script)
         self.assertNotIn("bashio::config", script)
+        with patch.dict(os.environ, {"UI_MANAGER_APP_VERSION": "1.4.1"}):
+            self.assertIn("<p>1.4.1</p>", web.page(""))
 
 
 if __name__ == "__main__":
