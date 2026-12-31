@@ -1,4 +1,5 @@
 import json
+import os
 import runpy
 import sys
 import tempfile
@@ -9,6 +10,8 @@ from unittest.mock import patch
 APP = Path(__file__).resolve().parents[1] / "ui_manager"
 sys.path.insert(0, str(APP))
 import operations as ops
+import preferences
+import web
 
 
 class MigrationTests(unittest.TestCase):
@@ -37,7 +40,8 @@ class MigrationTests(unittest.TestCase):
             original_options = options.read_bytes()
             with patch.object(ops, "ROOT", config), patch.object(ops, "OPTIONS", options), \
                     patch("http.server.HTTPServer") as http_server, patch.object(ops, "execute") as execute, \
-                    patch.object(ops, "run_script") as run_script:
+                    patch.object(ops, "run_script") as run_script, \
+                    patch.object(preferences, "migrate", return_value=("completada", "Preferencias conservadas")):
                 before = {name: ops.snapshot(config / name) for name in contents}
                 first = runpy.run_path(str(APP / "web.py"), run_name="__main__")
                 first["PENDING"]["previous"] = (9999999, {})
@@ -53,13 +57,16 @@ class MigrationTests(unittest.TestCase):
 
     def test_official_identity_and_inert_entrypoint(self):
         config = (APP / "config.yaml").read_text(encoding="utf-8")
-        for text in ('slug: ui_manager', 'version: "1.4.0"', 'stage: stable',
+        for text in ('slug: ui_manager', 'version: "1.4.1"', 'stage: stable',
                      'image: ghcr.io/abel-smart-home/smart-home-ui-manager',
-                     'boot: manual_only', 'ingress: true', 'path: /config', 'schema: false'):
+                     'boot: manual_only', 'ingress: true', 'path: /config', 'schema:',
+                     '  minimum_free_space_mb: int(50,5000)', '  max_integration_backups: int(1,20)'):
             self.assertIn(text, config.splitlines() if not text.startswith('path:') else [line.strip() for line in config.splitlines()])
         script = (APP / "run.sh").read_text(encoding="utf-8")
         self.assertIn("exec python3 /web.py", script)
         self.assertNotIn("bashio::config", script)
+        with patch.dict(os.environ, {"UI_MANAGER_APP_VERSION": "1.4.1"}):
+            self.assertIn("<p>1.4.1</p>", web.page(""))
 
 
 if __name__ == "__main__":

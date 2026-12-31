@@ -1,0 +1,42 @@
+name: CI Smart Home UI Manager
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-image:
+    name: Test ${{ matrix.arch }} image natively
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            machine: x86_64
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            machine: aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build the release image locally
+        run: |
+          test "$(uname -m)" = '${{ matrix.machine }}'
+          docker build --build-arg BUILD_ARCH='${{ matrix.arch }}' \
+            --build-arg BUILD_REVISION="$GITHUB_SHA" \
+            --tag ui-manager:ci ui_manager
+      - name: Test the architecture image and validate the catalog
+        run: |
+          docker run --rm --entrypoint python3 -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$PWD:/source:ro" -w /source ui-manager:ci \
+            -m unittest discover -s tests -v
+          docker run --rm --entrypoint python3 ui-manager:ci \
+            /component_manager.py --validate-only /components.json
+          docker image inspect ui-manager:ci --format '{{.Id}} {{.Architecture}} {{json .Config.Labels}}'

@@ -1,1 +1,7 @@
-configuration: {}
+configuration:
+  minimum_free_space_mb:
+    name: Espacio libre mínimo (MB)
+    description: Reserva de espacio para las operaciones de mantenimiento.
+  max_integration_backups:
+    name: Respaldos de integración
+    description: Límite de retención de respaldos durante el mantenimiento confirmado.

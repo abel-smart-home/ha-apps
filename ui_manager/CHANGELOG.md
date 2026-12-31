@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.4.1
+
+- Migración condicionada de preferencias de espacio y retención mediante la API propia de Supervisor; las opciones antiguas de tareas no se reactivan.
+- Expediente persistente de una operación, respaldo completo antes de intervenir, publicación sin reemplazar destinos inesperados y detección de interrupciones al iniciar.
+- Revisión y confirmación explícitas para restituir el estado anterior o completar un mantenimiento verificable, conservando datos y reportes pendientes.
+- Retención de respaldos únicamente tras operaciones exitosas y sobre copias previamente revisadas; se protegen las copias asociadas a recuperación.
+- DEF-141-01: nueva comprobación del respaldo obligatorio durante el cierre y conservación del reporte no confirmado si se detecta una pérdida tardía.
+- UX-141-01: resumen de recuperación y confirmación, alternativas adaptadas a la operación y expediente desplegable en Detalles técnicos.
+- DEF-141-02: si falla la planificación requerida de recursos Lovelace, la recuperación indica el motivo, bloquea la continuación y permite restaurar el estado anterior solo si es verificable. Se conservan los expedientes de la revisión anterior.
+- Catálogo 2026.12.30-1 con Mini Graph Card 0.14.1, Mushroom 5.5.1, Modern Circular Gauge 0.15.2 y Spook 6.2.1. Mushroom requiere Core 2026.9.0 y Spook requiere Core 2026.12.1.
+- Expedientes de hasta 8 MiB para árboles grandes como Spook. Se conserva el formato de recuperación anterior y el límite de lectura de informes y metadatos de respaldo.
+
 ## 1.4.0
 
 - Interfaz Ingress aprobada en laboratorio, incorporada al complemento oficial con el slug `ui_manager`.

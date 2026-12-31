@@ -102,6 +102,7 @@ jobs:
         shell: bash
         env:
           EXPECTED_IMAGE: ghcr.io/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
           set -euo pipefail
 
@@ -148,6 +149,10 @@ jobs:
 
           if stage not in {"experimental", "stable"}:
               print(f"Stage no permitido: {stage}", file=sys.stderr)
+              raise SystemExit(1)
+
+          if os.environ["PUBLISH"] == "true" and (stage != "stable" or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)):
+              print("La publicación oficial requiere una versión estable sin sufijo", file=sys.stderr)
               raise SystemExit(1)
 
           if f"## {version}" not in changelog:
@@ -224,6 +229,7 @@ jobs:
             BUILD_DATE=${{ needs.init.outputs.build_date }}
             BUILD_SOURCE=${{ needs.init.outputs.source }}
             BUILD_IMAGE=${{ needs.init.outputs.image_ref }}
+            BUILD_PREBUILT=true
           labels: |
             io.hass.name=Smart Home UI Manager
             io.hass.description=Instala, valida, diagnostica, genera inventarios y restaura componentes personalizados para Home Assistant
